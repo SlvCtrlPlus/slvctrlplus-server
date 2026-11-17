@@ -1,10 +1,9 @@
 import type VirtualDevice from './virtualDevice.js';
-import type { DeviceAttributeValues } from '../../device.js';
+import type { DeviceAttributeValues, DeviceDataSchema } from '../../device.js';
 import type { AnyDeviceConfig, NoDeviceConfig } from '../../deviceConfig.js';
-import type { TSchema } from '@sinclair/typebox';
 
 export type VirtualDeviceSetup<TDeviceData extends DeviceAttributeValues> = {
-    schema: TSchema;
+    schema: DeviceDataSchema<TDeviceData>;
     data: TDeviceData;
 };
 

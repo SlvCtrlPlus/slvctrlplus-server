@@ -1,4 +1,4 @@
-import type { DeviceDataApplyError, DeviceDataUpdate, DeviceInfo } from '../../device.js';
+import type { DeviceDataApplyError, DeviceDataSchema, DeviceDataUpdate, DeviceInfo } from '../../device.js';
 import type { Estim2bCommand, EStim2bStatus } from './estim2bProtocol.js';
 import type EStim2bProtocol from './estim2bProtocol.js';
 import type { EStim2bMode } from './estim2bProtocol.js';
@@ -8,7 +8,6 @@ import PeripheralDevice from '../../peripheralDevice.js';
 import { getErrorFromDecodeResult } from '../deviceProtocol.js';
 import type EventEmitter from 'events';
 import type Logger from '../../../logging/Logger.js';
-import type { TSchema } from '@sinclair/typebox';
 import type JsonSchemaValidatorFactory from '../../../schemaValidation/JsonSchemaValidatorFactory.js';
 import { estim2bAttributesSchema, getPulseConfigForMode } from './estim2bAttributesSchema.js';
 import type { EStim2bAttributeValues } from './estim2bAttributesSchema.js';
@@ -34,7 +33,7 @@ export default class EStim2bDevice extends PeripheralDevice<EStim2bProtocol, ESt
         status: EStim2bStatus,
         protocol: EStim2bProtocol,
         transport: DeviceBidirectionalTransport,
-        attributesSchema: TSchema,
+        attributesSchema: DeviceDataSchema<EStim2bAttributeValues>,
         attributes: EStim2bAttributeValues,
         validatorFactory: JsonSchemaValidatorFactory,
         eventEmitter: EventEmitter,

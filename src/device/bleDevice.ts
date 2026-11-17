@@ -1,6 +1,6 @@
 import type { Peripheral } from '@stoprocent/noble';
 import BaseError from 'modern-errors';
-import type { DeviceAttributeValues, DeviceInfo, DeviceNotifications, NoDeviceNotifications, WithUntypedData } from './device.js';
+import type { DeviceAttributeValues, DeviceDataSchema, DeviceInfo, DeviceNotifications, NoDeviceNotifications, WithUntypedData } from './device.js';
 import Device from './device.js';
 import type { AnyDeviceConfig, NoDeviceConfig } from './deviceConfig.js';
 import { Expose } from 'class-transformer';
@@ -8,7 +8,6 @@ import type { EventEmitter } from 'events';
 import { logError } from '../util/error.js';
 import type Logger from '../logging/Logger.js';
 import { asyncHandler, promiseWithTimeout } from '../util/async.js';
-import type { TSchema } from '@sinclair/typebox';
 import type JsonSchemaValidatorFactory from '../schemaValidation/JsonSchemaValidatorFactory.js';
 
 export type AnyBleDevice = WithUntypedData<BleDevice>;
@@ -36,7 +35,7 @@ export default abstract class BleDevice<
     protected constructor(
         deviceInfo: DeviceInfo,
         peripheral: Peripheral,
-        attributesSchema: TSchema,
+        attributesSchema: DeviceDataSchema<TDeviceData>,
         attributes: TDeviceData,
         validatorFactory: JsonSchemaValidatorFactory,
         config: TConfig,

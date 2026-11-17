@@ -1,12 +1,12 @@
 import { Exclude, Expose } from 'class-transformer';
 import SlvCtrlPlusDevice from './slvCtrlPlusDevice.js';
 import DeviceState from '../../deviceState.js';
-import type { DeviceAttributeValues, DeviceDataApplyError, DeviceDataUpdate, DeviceInfo } from '../../device.js';
+import type { DeviceAttributeValues, DeviceDataApplyError, DeviceDataSchema, DeviceDataUpdate, DeviceInfo } from '../../device.js';
 import type SlvCtrlProtocol from './slvCtrlProtocol.js';
 import type DeviceBidirectionalTransport from '../../transport/deviceBidirectionalTransport.js';
 import type EventEmitter from 'events';
 import type Logger from '../../../logging/Logger.js';
-import { TypeGuard, type TSchema } from '@sinclair/typebox';
+import { TypeGuard } from '@sinclair/typebox';
 import type JsonSchemaValidatorFactory from '../../../schemaValidation/JsonSchemaValidatorFactory.js';
 
 @Exclude()
@@ -35,7 +35,7 @@ export default class GenericSlvCtrlPlusDevice extends SlvCtrlPlusDevice
         protocol: SlvCtrlProtocol,
         transport: DeviceBidirectionalTransport,
         protocolVersion: number,
-        attributesSchema: TSchema,
+        attributesSchema: DeviceDataSchema<DeviceAttributeValues>,
         attributes: DeviceAttributeValues,
         validatorFactory: JsonSchemaValidatorFactory,
         eventEmitter: EventEmitter,

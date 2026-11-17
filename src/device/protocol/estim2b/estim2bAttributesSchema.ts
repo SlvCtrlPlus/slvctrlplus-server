@@ -1,5 +1,4 @@
 import { Type } from '@sinclair/typebox';
-import type { TObject } from '@sinclair/typebox';
 import { intProperty, rangeProperty, listProperty, boolProperty, strProperty } from '../../attribute/attributeSchema.js';
 import { EStim2bMode } from './estim2bProtocol.js';
 
@@ -25,7 +24,8 @@ type PulseConfig = {
     pulsePwmLabel?: string;
 };
 
-export const estim2bAttributesSchema = (pulse?: PulseConfig): TObject => Type.Object({
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type, @typescript-eslint/explicit-module-boundary-types -- inferred so Static<> carries the value type
+export const estim2bAttributesSchema = (pulse?: PulseConfig) => Type.Object({
     mode: listProperty(intProperty({ label: 'Mode' }), { choices: modeChoices }),
     channelALevel: rangeProperty(intProperty({ label: 'Channel A' }), { min: CHANNEL_POWER_MIN, max: CHANNEL_POWER_MAX, incrementStep: 1 }),
     channelBLevel: rangeProperty(intProperty({ label: 'Channel B' }), { min: CHANNEL_POWER_MIN, max: CHANNEL_POWER_MAX, incrementStep: 1 }),

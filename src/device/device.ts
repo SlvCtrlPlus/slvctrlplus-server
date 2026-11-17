@@ -13,6 +13,7 @@ import DeviceDataValidationError from './deviceDataValidationError.js';
 
 /** Flat key→value map for device attribute state. */
 export type DeviceAttributeValues = Record<string, unknown>;
+export type DeviceDataSchema<T extends DeviceAttributeValues> = TSchema & { static: T };
 
 /**
  * Recursive deep-partial type for attribute updates.
@@ -116,7 +117,7 @@ export default abstract class Device<
 
     /** JSON Schema describing the device's current attributes (shape, validation, metadata). */
     @Expose({ name: 'attributesSchema' })
-    protected dataSchema: TSchema;
+    protected dataSchema: DeviceDataSchema<TDeviceData>;
 
     /** Flat key→value map of current attribute state. */
     @Expose({ name: 'attributes' })
@@ -129,7 +130,7 @@ export default abstract class Device<
 
     private readonly validatorFactory: JsonSchemaValidatorFactory;
 
-    private validator: JsonSchemaValidator<TSchema>;
+    private validator: JsonSchemaValidator<DeviceDataSchema<TDeviceData>>;
 
     private closePromise?: Promise<void>;
 
@@ -137,7 +138,7 @@ export default abstract class Device<
 
     protected constructor(
         deviceInfo: DeviceInfo,
-        attributesSchema: TSchema,
+        attributesSchema: DeviceDataSchema<TDeviceData>,
         attributes: TDeviceData,
         validatorFactory: JsonSchemaValidatorFactory,
         config: TConfig,
@@ -292,7 +293,7 @@ export default abstract class Device<
      * Update the attributes schema and recompile the validator.
      * Devices should call this instead of setting `attributesSchema` directly.
      */
-    protected updateAttributesSchema(schema: TSchema): void {
+    protected updateAttributesSchema(schema: DeviceDataSchema<TDeviceData>): void {
         this.dataSchema = schema;
         this.validator = this.validatorFactory.create(schema);
     }

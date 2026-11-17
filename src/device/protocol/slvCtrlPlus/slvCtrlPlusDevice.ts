@@ -1,6 +1,6 @@
 import { Exclude } from 'class-transformer';
 import type { AnyDeviceConfig, NoDeviceConfig } from '../../deviceConfig.js';
-import type { DeviceAttributeValues, DeviceInfo, DeviceNotifications, NoDeviceNotifications } from '../../device.js';
+import type { DeviceAttributeValues, DeviceDataSchema, DeviceInfo, DeviceNotifications, NoDeviceNotifications } from '../../device.js';
 import type { SlvCtrlProtocolCommand, SlvCtrlProtocolResponse } from './slvCtrlProtocol.js';
 import SlvCtrlProtocol from './slvCtrlProtocol.js';
 import type DeviceBidirectionalTransport from '../../transport/deviceBidirectionalTransport.js';
@@ -8,7 +8,6 @@ import PeripheralDevice from '../../peripheralDevice.js';
 import { getErrorFromDecodeResult } from '../deviceProtocol.js';
 import type EventEmitter from 'events';
 import type Logger from '../../../logging/Logger.js';
-import type { TSchema } from '@sinclair/typebox';
 import type JsonSchemaValidatorFactory from '../../../schemaValidation/JsonSchemaValidatorFactory.js';
 
 @Exclude()
@@ -21,7 +20,7 @@ export default abstract class SlvCtrlPlusDevice<
         deviceInfo: DeviceInfo,
         protocol: SlvCtrlProtocol,
         transport: DeviceBidirectionalTransport,
-        attributesSchema: TSchema,
+        attributesSchema: DeviceDataSchema<TDeviceData>,
         attributes: TDeviceData,
         validatorFactory: JsonSchemaValidatorFactory,
         config: TConfig,

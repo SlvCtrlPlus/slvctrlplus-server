@@ -1,6 +1,6 @@
 import { Exclude } from 'class-transformer';
 import type EventEmitter from 'events';
-import type { DeviceDataApplyError, DeviceDataUpdate, DeviceInfo } from '../../device.js';
+import type { DeviceDataApplyError, DeviceDataSchema, DeviceDataUpdate, DeviceInfo } from '../../device.js';
 import { DeviceEvent } from '../../device.js';
 import type { NoDeviceConfig } from '../../deviceConfig.js';
 import type { Peripheral } from '@stoprocent/noble';
@@ -15,7 +15,6 @@ import { hasExactLength } from '../../../util/typeUtils.js';
 import { BYTE_MAX } from '../../../util/numbers.js';
 import type { AiroticAttributeValues } from './airoticAttributesSchema.js';
 import type JsonSchemaValidatorFactory from '../../../schemaValidation/JsonSchemaValidatorFactory.js';
-import type { TSchema } from '@sinclair/typebox';
 
 const BREATH_WINDOW_MS = 60_000;
 const BREATH_TIMEOUT_MS = 20_000;
@@ -52,7 +51,7 @@ export default class AiroticDevice extends BleDevice<AiroticAttributeValues, Air
         peripheral: Peripheral,
         transport: BleUartDeviceTransport,
         messageResponseHandler: MessageResponseHandler<AiroticProtocol>,
-        attributesSchema: TSchema,
+        attributesSchema: DeviceDataSchema<AiroticAttributeValues>,
         attributes: AiroticAttributeValues,
         validatorFactory: JsonSchemaValidatorFactory,
         config: NoDeviceConfig,
