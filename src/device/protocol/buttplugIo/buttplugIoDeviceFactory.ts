@@ -1,5 +1,5 @@
 import type { ButtplugClientDevice } from 'buttplug';
-import type { ButtplugIoDeviceAttributeValues } from './buttplugIoDevice.js';
+import type { DeviceAttributeValues } from '../../device.js';
 import ButtplugIoDevice from './buttplugIoDevice.js';
 import type KnownDeviceRegistry from '../../knownDeviceRegistry.js';
 import type KnownDevice from '../../../settings/knownDevice.js';
@@ -80,11 +80,11 @@ export default class ButtplugIoDeviceFactory
 
     private static parseDevice(buttplugDevice: ButtplugClientDevice): {
         descriptors: ButtplugIoDescriptor[];
-        attributes: ButtplugIoDeviceAttributeValues;
+        attributes: DeviceAttributeValues;
         actuatorStepCounts: ReadonlyMap<string, number>;
     } {
         const descriptors: ButtplugIoDescriptor[] = [];
-        const attributes: ButtplugIoDeviceAttributeValues = {};
+        const attributes: DeviceAttributeValues = {};
         const actuatorStepCounts = new Map<string, number>();
 
         for (const item of buttplugDevice.messageAttributes.ScalarCmd ?? []) {

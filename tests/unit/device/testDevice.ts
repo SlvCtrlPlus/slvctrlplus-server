@@ -2,12 +2,12 @@ import { EventEmitter } from "events";
 import { mock } from 'vitest-mock-extended';
 import { Type } from '@sinclair/typebox';
 import Device from "../../../src/device/device.js";
-import type { DeviceAttributeValues, DeviceDataApplyError, DeviceDataUpdate } from "../../../src/device/device.js";
+import type { DeviceDataApplyError, DeviceDataUpdate } from "../../../src/device/device.js";
 import { DeviceId } from '../../../src/device/deviceId.js';
 import Logger from '../../../src/logging/Logger.js';
 import type JsonSchemaValidatorFactory from '../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
 import type JsonSchemaValidator from '../../../src/schemaValidation/JsonSchemaValidator.js';
-import type { TSchema } from '@sinclair/typebox';
+import type { TObject, TSchema } from '@sinclair/typebox';
 
 function createMockValidatorFactory(): JsonSchemaValidatorFactory {
     const mockValidator = mock<JsonSchemaValidator<TSchema>>();
@@ -43,7 +43,7 @@ export default class TestDevice extends Device
         );
     }
 
-    protected override async applyDeviceData(_update: DeviceDataUpdate<DeviceAttributeValues>): Promise<DeviceDataApplyError[]> {
+    protected override async applyDeviceData(_update: DeviceDataUpdate<TObject>): Promise<DeviceDataApplyError[]> {
         throw new Error("Method not implemented.");
     }
 }

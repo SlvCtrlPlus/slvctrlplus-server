@@ -1,7 +1,6 @@
-import type { ExtractConfig } from './virtualDeviceLogic.js';
-import type VirtualDeviceLogic from './virtualDeviceLogic.js';
+import type { AnyVirtualDeviceLogic, ExtractConfig } from './virtualDeviceLogic.js';
 
-type VirtualDeviceLogicFactory<TDeviceLogic extends VirtualDeviceLogic> = {
+type VirtualDeviceLogicFactory<TDeviceLogic extends AnyVirtualDeviceLogic> = {
     create: (config: ExtractConfig<TDeviceLogic>) => TDeviceLogic;
 
     forDeviceType: () => string;

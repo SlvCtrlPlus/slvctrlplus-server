@@ -5,7 +5,6 @@ import type VirtualDevice from '../virtualDevice.js';
 import type Logger from '../../../../logging/Logger.js';
 import type { TtsVirtualDeviceConfig } from './ttsVirtualDeviceConfig.js';
 import { Type } from '@sinclair/typebox';
-import type { Static } from '@sinclair/typebox';
 import { strProperty, boolProperty, intProperty, readOnlyProperty } from '../../../attribute/attributeSchema.js';
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
@@ -16,10 +15,10 @@ const ttsAttributesSchema = () => Type.Object({
     queueLength: readOnlyProperty(intProperty({ label: 'Queue length' })),
 }, { additionalProperties: false });
 
-type TtsDeviceData = Static<ReturnType<typeof ttsAttributesSchema>>;
+type TtsAttributesSchema = ReturnType<typeof ttsAttributesSchema>;
 
 export default class TtsVirtualDeviceLogic extends VirtualDeviceLogic<
-    TtsDeviceData,
+    TtsAttributesSchema,
     TtsVirtualDeviceConfig
 > {
     public readonly refreshInterval = 175;
@@ -82,7 +81,7 @@ export default class TtsVirtualDeviceLogic extends VirtualDeviceLogic<
         device.setDeviceState({ queueLength: this.ttsEntries.length });
     }
 
-    public override configureDevice(): VirtualDeviceSetup<TtsDeviceData> {
+    public override configureDevice(): VirtualDeviceSetup<TtsAttributesSchema> {
         return {
             schema: ttsAttributesSchema(),
             data: {

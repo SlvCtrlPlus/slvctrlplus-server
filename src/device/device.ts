@@ -7,45 +7,43 @@ import type { JsonObject } from '../types.js';
 import type { DropFirst } from '../types.js';
 import type Logger from '../logging/Logger.js';
 import { TypeGuard } from '@sinclair/typebox';
-import type { TSchema } from '@sinclair/typebox';
+import type { Static, TObject, TProperties, TReadonly, TSchema, TUnion } from '@sinclair/typebox';
 import type JsonSchemaValidatorFactory from '../schemaValidation/JsonSchemaValidatorFactory.js';
 import type JsonSchemaValidator from '../schemaValidation/JsonSchemaValidator.js';
 import DeviceDataValidationError from './deviceDataValidationError.js';
 
 /** Flat key→value map for device attribute state. */
 export type DeviceAttributeValues = Record<string, unknown>;
-export type DeviceDataSchema<T extends DeviceAttributeValues> = TSchema & { static: T };
 
-// Readonly modifiers don't affect assignability, so this uses the (only reliable) generic-function identity check.
-// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
-type IsReadonlyKey<T, K extends keyof T> = (<V>() => V extends Pick<T, K> ? true : false) extends (<V>() => V extends Readonly<Pick<T, K>> ? true : false)
-    ? true
-    : false;
+/** Attribute schema of a device: an object schema, or a union of object schemas (e.g. discriminated state branches). */
+export type DeviceSchema = TObject | TUnion<TObject[]>;
 
-type WritableKeys<T> = { [K in keyof T]-?: IsReadonlyKey<T, K> extends true ? never : K }[keyof T];
+type ReadOnlyKeys<P extends TProperties> = { [K in keyof P]-?: P[K] extends TReadonly<TSchema> ? K : never }[keyof P];
+
+type WritableKeys<P extends TProperties> = Exclude<keyof P, ReadOnlyKeys<P>>;
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 
 /**
- * Recursive deep-partial type for attribute updates sent by clients.
+ * Recursive deep-partial type for attribute updates sent by clients, derived from the attribute schema.
  * Read-only attributes (see `readOnlyProperty`) are excluded.
- * Distributive over unions (handles discriminated union schemas).
- * Scalars and arrays pass through unchanged; only object keys become optional.
+ * Distributive over union schemas (handles discriminated state branches).
+ * Non-object schemas map to their static type; only object keys become optional.
  */
-export type DeviceDataUpdate<A> = A extends unknown
-    ? A extends Record<string, unknown>
-        ? { [K in WritableKeys<A>]?: DeviceDataUpdate<A[K]> } & { [K in Exclude<keyof A, WritableKeys<A>>]?: never }
-        : A
-    : never;
+export type DeviceDataUpdate<T extends TSchema> = T extends TUnion<infer B>
+    ? DeviceDataUpdate<B[number]>
+    : T extends TObject<infer P>
+        ? { [K in WritableKeys<P>]?: DeviceDataUpdate<P[K]> } & { [K in ReadOnlyKeys<P>]?: never }
+        : Static<T>;
 
 /** Like `DeviceDataUpdate`, but including read-only attributes. For updates a device makes to its own state. */
-export type DeviceDataPatch<A> = A extends unknown
-    ? A extends Record<string, unknown>
-        ? { -readonly [K in keyof A]?: DeviceDataPatch<A[K]> }
-        : A
-    : never;
+export type DeviceDataPatch<T extends TSchema> = T extends TUnion<infer B>
+    ? DeviceDataPatch<B[number]>
+    : T extends TObject<infer P>
+        ? { [K in keyof P]?: DeviceDataPatch<P[K]> }
+        : Static<T>;
 
-export type DeviceData<T extends DeviceAttributeValues = DeviceAttributeValues> = DeviceDataUpdate<T>;
+export type DeviceData = DeviceDataUpdate<TObject>;
 
 export type DeviceDataApplyError = { path: string, message: string };
 
@@ -103,7 +101,7 @@ export type DeviceInfo = {
 
 @Exclude()
 export default abstract class Device<
-    TDeviceData extends DeviceAttributeValues = DeviceAttributeValues,
+    TAttributesSchema extends DeviceSchema = TObject,
     TNotifications extends DeviceNotifications = NoDeviceNotifications,
     TConfig extends AnyDeviceConfig = NoDeviceConfig,
 > {
@@ -136,11 +134,11 @@ export default abstract class Device<
 
     /** JSON Schema describing the device's current attributes (shape, validation, metadata). */
     @Expose({ name: 'attributesSchema' })
-    protected dataSchema: DeviceDataSchema<TDeviceData>;
+    protected dataSchema: TAttributesSchema;
 
     /** Flat key→value map of current attribute state. */
     @Expose({ name: 'attributes' })
-    protected data: Writable<TDeviceData>;
+    protected data: Writable<Static<TAttributesSchema>>;
 
     @Expose()
     protected readonly config: TConfig;
@@ -149,7 +147,7 @@ export default abstract class Device<
 
     private readonly validatorFactory: JsonSchemaValidatorFactory;
 
-    private validator: JsonSchemaValidator<DeviceDataSchema<TDeviceData>>;
+    private validator: JsonSchemaValidator<TAttributesSchema>;
 
     private closePromise?: Promise<void>;
 
@@ -157,8 +155,8 @@ export default abstract class Device<
 
     protected constructor(
         deviceInfo: DeviceInfo,
-        attributesSchema: DeviceDataSchema<TDeviceData>,
-        attributes: TDeviceData,
+        attributesSchema: TAttributesSchema,
+        attributes: Static<TAttributesSchema>,
         validatorFactory: JsonSchemaValidatorFactory,
         config: TConfig,
         eventEmitter: EventEmitter,
@@ -215,7 +213,7 @@ export default abstract class Device<
         this.updateLastRefresh();
     }
 
-    public getDeviceData(): TDeviceData {
+    public getDeviceData(): Static<TAttributesSchema> {
         return structuredClone(this.data);
     }
 
@@ -247,7 +245,7 @@ export default abstract class Device<
      * 6. Return result envelope
      * @throws DeviceDataValidationError if the update writes read-only attributes or the merged candidate fails schema validation.
      */
-    public async updateDeviceData(update: DeviceDataUpdate<TDeviceData>): Promise<DeviceDataUpdateResult<TDeviceData>> {
+    public async updateDeviceData(update: DeviceDataUpdate<TAttributesSchema>): Promise<DeviceDataUpdateResult<Static<TAttributesSchema>>> {
         const readOnlyPaths = Device.findReadOnlyPaths(this.dataSchema, update, '');
 
         if (readOnlyPaths.length > 0) {
@@ -273,7 +271,7 @@ export default abstract class Device<
      * Build a merged candidate from the current state + incoming update for pre-validation.
      * Deep-merges `candidateBase(update)` with the update (objects merged, scalars/arrays replaced).
      */
-    protected buildCandidate(update: DeviceDataUpdate<TDeviceData>): unknown {
+    protected buildCandidate(update: DeviceDataUpdate<TAttributesSchema>): unknown {
         return Device.deepMerge(this.candidateBase(update), update);
     }
 
@@ -284,7 +282,7 @@ export default abstract class Device<
      * discriminant flips in a union schema).
      */
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    protected candidateBase(update: DeviceDataUpdate<TDeviceData>): TDeviceData {
+    protected candidateBase(update: DeviceDataUpdate<TAttributesSchema>): Static<TAttributesSchema> {
         return structuredClone(this.data);
     }
 
@@ -308,7 +306,7 @@ export default abstract class Device<
      * Update the attributes schema and recompile the validator.
      * Devices should call this instead of setting `attributesSchema` directly.
      */
-    protected updateAttributesSchema(schema: DeviceDataSchema<TDeviceData>): void {
+    protected updateAttributesSchema(schema: TAttributesSchema): void {
         this.dataSchema = schema;
         this.validator = this.validatorFactory.create(schema);
     }
@@ -343,7 +341,7 @@ export default abstract class Device<
      * Called only after the merged candidate has passed schema validation.
      * Implementations should collect per-group errors rather than throwing.
      */
-    protected abstract applyDeviceData(update: DeviceDataUpdate<TDeviceData>): Promise<DeviceDataApplyError[]>;
+    protected abstract applyDeviceData(update: DeviceDataUpdate<TAttributesSchema>): Promise<DeviceDataApplyError[]>;
 
     private async performClose(): Promise<void>
     {

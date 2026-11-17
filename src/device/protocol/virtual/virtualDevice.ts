@@ -2,7 +2,7 @@ import { Exclude, Expose } from 'class-transformer';
 import type { DeviceDataApplyError, DeviceDataPatch, DeviceDataUpdate, DeviceInfo, NoDeviceNotifications } from '../../device.js';
 import Device from '../../device.js';
 import DeviceState from '../../deviceState.js';
-import type { AnyVirtualDeviceLogic, ExtractDeviceData, ExtractConfig } from './virtualDeviceLogic.js';
+import type { AnyVirtualDeviceLogic, ExtractSchema, ExtractConfig } from './virtualDeviceLogic.js';
 import type VirtualDeviceLogic from './virtualDeviceLogic.js';
 import type EventEmitter from 'events';
 import type Logger from '../../../logging/Logger.js';
@@ -11,13 +11,13 @@ import type JsonSchemaValidatorFactory from '../../../schemaValidation/JsonSchem
 
 export type AnyVirtualDevice = VirtualDevice<AnyVirtualDeviceLogic>;
 
-// intersection makes TLogic's extracted device data/config resolvable here (opaque TLogic alone can't)
-type TypedDeviceLogic<TLogic extends AnyVirtualDeviceLogic> = VirtualDeviceLogic<ExtractDeviceData<TLogic>, ExtractConfig<TLogic>> & TLogic;
+// intersection makes TLogic's extracted schema/config resolvable here (opaque TLogic alone can't)
+type TypedDeviceLogic<TLogic extends AnyVirtualDeviceLogic> = VirtualDeviceLogic<ExtractSchema<TLogic>, ExtractConfig<TLogic>> & TLogic;
 
 @Exclude()
 export default class VirtualDevice<
     TLogic extends AnyVirtualDeviceLogic,
-> extends Device<ExtractDeviceData<TLogic>, NoDeviceNotifications, ExtractConfig<TLogic>> {
+> extends Device<ExtractSchema<TLogic>, NoDeviceNotifications, ExtractConfig<TLogic>> {
     @Expose()
     // eslint-disable-next-line @typescript-eslint/no-unused-private-class-members
     private readonly deviceModel: string;
@@ -55,14 +55,14 @@ export default class VirtualDevice<
      * Validated against the schema like client updates, but not passed to `applyDeviceData`.
      * @throws DeviceDataValidationError if the resulting state does not match the schema.
      */
-    public setDeviceState(update: DeviceDataPatch<ExtractDeviceData<TLogic>>): void {
+    public setDeviceState(update: DeviceDataPatch<ExtractSchema<TLogic>>): void {
         this.validateCandidate({ ...this.data, ...update });
         Object.assign(this.data, update);
         this.updateLastRefresh();
     }
 
     // eslint-disable-next-line @typescript-eslint/require-await
-    protected override async applyDeviceData(update: DeviceDataUpdate<ExtractDeviceData<TLogic>>): Promise<DeviceDataApplyError[]> {
+    protected override async applyDeviceData(update: DeviceDataUpdate<ExtractSchema<TLogic>>): Promise<DeviceDataApplyError[]> {
         Object.assign(this.data, update);
 
         return [];

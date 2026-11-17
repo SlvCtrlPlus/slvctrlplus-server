@@ -3,7 +3,6 @@ import type { VirtualDeviceSetup } from '../virtualDeviceLogic.js';
 import type VirtualDevice from '../virtualDevice.js';
 import type { RandomGeneratorVirtualDeviceConfig } from './randomGeneratorVirtualDeviceConfig.js';
 import { Type } from '@sinclair/typebox';
-import type { Static } from '@sinclair/typebox';
 import { intProperty, readOnlyProperty } from '../../../attribute/attributeSchema.js';
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
@@ -11,10 +10,10 @@ const randomGeneratorAttributesSchema = () => Type.Object({
     value: readOnlyProperty(intProperty({ label: 'Random number' })),
 }, { additionalProperties: false });
 
-type RandomGeneratorDeviceData = Static<ReturnType<typeof randomGeneratorAttributesSchema>>;
+type RandomGeneratorAttributesSchema = ReturnType<typeof randomGeneratorAttributesSchema>;
 
 export default class RandomGeneratorVirtualDeviceLogic extends VirtualDeviceLogic<
-    RandomGeneratorDeviceData,
+    RandomGeneratorAttributesSchema,
     RandomGeneratorVirtualDeviceConfig
 > {
     private static readonly REFRESH_INTERVAL_MS = 100;
@@ -44,7 +43,7 @@ export default class RandomGeneratorVirtualDeviceLogic extends VirtualDeviceLogi
         device.setDeviceState({ value: newNumber });
     }
 
-    public override configureDevice(): VirtualDeviceSetup<RandomGeneratorDeviceData> {
+    public override configureDevice(): VirtualDeviceSetup<RandomGeneratorAttributesSchema> {
         return {
             schema: randomGeneratorAttributesSchema(),
             data: {

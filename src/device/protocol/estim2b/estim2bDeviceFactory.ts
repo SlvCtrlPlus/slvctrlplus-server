@@ -10,7 +10,6 @@ import type JsonSchemaValidatorFactory from '../../../schemaValidation/JsonSchem
 import type { DetectionId } from '../../deviceId.js';
 import { DeviceId } from '../../deviceId.js';
 import { estim2bAttributesSchema, getPulseConfigForMode } from './estim2bAttributesSchema.js';
-import type { EStim2bAttributeValues } from './estim2bAttributesSchema.js';
 
 export default class Estim2bDeviceFactory
 {
@@ -48,23 +47,7 @@ export default class Estim2bDeviceFactory
         const knownDevice = this.knownDeviceRegistry.resolve(DeviceId.fromDetectionId(detectionId), 'estim2b', provider);
         const pulseConfig = getPulseConfigForMode(initialStatus.currentMode);
         const schema = estim2bAttributesSchema(pulseConfig);
-
-        const attributes: EStim2bAttributeValues = {
-            mode: initialStatus.currentMode,
-            channelALevel: Math.round(initialStatus.channelALevel),
-            channelBLevel: Math.round(initialStatus.channelBLevel),
-            channelsJoined: initialStatus.channelsJoined,
-            highPowerMode: initialStatus.powerMode === 'H',
-            batteryStatus: EStim2bDevice.humanReadableBatteryLevel(initialStatus.batteryLevel),
-            ...(pulseConfig !== undefined
-                ? {
-                    pulseFrequency: Math.round(initialStatus.pulseFrequency),
-                    ...(pulseConfig.pulsePwmLabel !== undefined
-                        ? { pulsePwm: Math.round(initialStatus.pulsePwm) }
-                        : {}),
-                }
-                : {}),
-        };
+        const attributes = EStim2bDevice.attributesFromStatus(initialStatus, pulseConfig);
 
         const device = new EStim2bDevice(
             {
@@ -74,7 +57,7 @@ export default class Estim2bDeviceFactory
                 connectedSince: this.dateFactory.now(),
                 controllable: true,
             },
-            initialStatus,
+            initialStatus.firmwareVersion,
             protocol,
             transport,
             schema,

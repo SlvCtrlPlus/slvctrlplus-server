@@ -1,6 +1,7 @@
 import { Exclude } from 'class-transformer';
 import type { AnyDeviceConfig, NoDeviceConfig } from '../../deviceConfig.js';
-import type { DeviceAttributeValues, DeviceDataSchema, DeviceInfo, DeviceNotifications, NoDeviceNotifications } from '../../device.js';
+import type { DeviceInfo, DeviceNotifications, DeviceSchema, NoDeviceNotifications } from '../../device.js';
+import type { Static, TObject } from '@sinclair/typebox';
 import type { SlvCtrlProtocolCommand, SlvCtrlProtocolResponse } from './slvCtrlProtocol.js';
 import SlvCtrlProtocol from './slvCtrlProtocol.js';
 import type DeviceBidirectionalTransport from '../../transport/deviceBidirectionalTransport.js';
@@ -12,16 +13,16 @@ import type JsonSchemaValidatorFactory from '../../../schemaValidation/JsonSchem
 
 @Exclude()
 export default abstract class SlvCtrlPlusDevice<
-    TDeviceData extends DeviceAttributeValues = DeviceAttributeValues,
+    TAttributesSchema extends DeviceSchema = TObject,
     TNotifications extends DeviceNotifications = NoDeviceNotifications,
     TConfig extends AnyDeviceConfig = NoDeviceConfig,
-> extends PeripheralDevice<SlvCtrlProtocol, TDeviceData, TNotifications, TConfig> {
+> extends PeripheralDevice<SlvCtrlProtocol, TAttributesSchema, TNotifications, TConfig> {
     protected constructor(
         deviceInfo: DeviceInfo,
         protocol: SlvCtrlProtocol,
         transport: DeviceBidirectionalTransport,
-        attributesSchema: DeviceDataSchema<TDeviceData>,
-        attributes: TDeviceData,
+        attributesSchema: TAttributesSchema,
+        attributes: Static<TAttributesSchema>,
         validatorFactory: JsonSchemaValidatorFactory,
         config: TConfig,
         eventEmitter: EventEmitter,

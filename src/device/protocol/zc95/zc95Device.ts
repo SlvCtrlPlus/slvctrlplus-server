@@ -16,7 +16,13 @@ import type MessageResponseHandler from '../messageResponseHandler.js';
 import type Logger from '../../../logging/Logger.js';
 import type EventEmitter from 'events';
 import { zc95AttributesSchema } from './zc95AttributesSchema.js';
-import type { Zc95AttributeValues, Zc95StartedAttributes, Zc95StartedWithPowerAttributes } from './zc95AttributesSchema.js';
+import type {
+    Zc95AttributesSchema,
+    Zc95AttributeValues,
+    Zc95StartedAttributes,
+    Zc95StartedAttributesSchema,
+    Zc95StartedWithPowerAttributes,
+} from './zc95AttributesSchema.js';
 import type JsonSchemaValidatorFactory from '../../../schemaValidation/JsonSchemaValidatorFactory.js';
 
 export enum Zc95DevicePowerChannelIndex {
@@ -37,12 +43,12 @@ type PowerChannelKey = '1' | '2' | '3' | '4';
 
 /** Narrowed API surface available after `isPatternStarted()` returns true. */
 export type Zc95StartedDeviceApi = {
-    updateDeviceData: (update: DeviceDataUpdate<Zc95StartedAttributes>) => Promise<DeviceDataUpdateResult<Zc95AttributeValues>>;
+    updateDeviceData: (update: DeviceDataUpdate<Zc95StartedAttributesSchema>) => Promise<DeviceDataUpdateResult<Zc95AttributeValues>>;
     getDeviceData: () => Zc95StartedAttributes;
 };
 
 @Exclude()
-export default class Zc95Device extends PeripheralDevice<Zc95Protocol, Zc95AttributeValues>
+export default class Zc95Device extends PeripheralDevice<Zc95Protocol, Zc95AttributesSchema>
 {
     private static readonly powerScaleFactor = 10;
 
@@ -69,7 +75,7 @@ export default class Zc95Device extends PeripheralDevice<Zc95Protocol, Zc95Attri
         fwVersion: string,
         protocol: Zc95Protocol,
         transport: BidirectionalDeviceTransport,
-        attributesSchema: ReturnType<typeof zc95AttributesSchema>,
+        attributesSchema: Zc95AttributesSchema,
         attributes: Zc95AttributeValues,
         patterns: PatternDetail[],
         config: NoDeviceConfig,
@@ -102,7 +108,7 @@ export default class Zc95Device extends PeripheralDevice<Zc95Protocol, Zc95Attri
      * Called by the base class after the merged candidate has passed schema validation.
      */
     protected override async applyDeviceData(
-        update: DeviceDataUpdate<Zc95AttributeValues>,
+        update: DeviceDataUpdate<Zc95AttributesSchema>,
     ): Promise<DeviceDataApplyError[]> {
         const errors: DeviceDataApplyError[] = [];
 
@@ -147,7 +153,7 @@ export default class Zc95Device extends PeripheralDevice<Zc95Protocol, Zc95Attri
      * - starting: seed mandatory `patternAttributes` (populated during apply)
      * - otherwise: current state as-is
      */
-    protected override candidateBase(update: DeviceDataUpdate<Zc95AttributeValues>): Zc95AttributeValues {
+    protected override candidateBase(update: DeviceDataUpdate<Zc95AttributesSchema>): Zc95AttributeValues {
         const current = super.candidateBase(update);
 
         if ('patternStarted' in update && false === update.patternStarted) {

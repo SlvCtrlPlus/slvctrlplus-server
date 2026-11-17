@@ -25,7 +25,7 @@ const batteryStatusChoices = [
     { value: 'critical', label: 'Critical' },
 ] as const;
 
-type PulseConfig = {
+export type PulseConfig = {
     pulseFrequencyLabel: string;
     pulsePwmLabel?: string;
 };
@@ -44,13 +44,9 @@ const trailingProperties = {
     batteryStatus: readOnlyProperty(choiceProperty(strProperty({ label: 'Battery' }), { choices: batteryStatusChoices })),
 };
 
-/** The pulse attributes only exist for some modes, see `getPulseConfigForMode`. */
+/** `pulsePwm` only exists for some modes, see `getPulseConfigForMode`. */
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type, @typescript-eslint/explicit-module-boundary-types -- inferred so Static<> carries the value type
-export const estim2bAttributesSchema = (pulse?: PulseConfig) => {
-    if (pulse === undefined) {
-        return Type.Object({ ...leadingProperties, ...trailingProperties });
-    }
-
+export const estim2bAttributesSchema = (pulse: PulseConfig) => {
     if (pulse.pulsePwmLabel === undefined) {
         return Type.Object({
             ...leadingProperties,
@@ -67,16 +63,14 @@ export const estim2bAttributesSchema = (pulse?: PulseConfig) => {
     });
 };
 
-type EStim2bPulseAttribute = 'pulseFrequency' | 'pulsePwm';
+export type EStim2bAttributesSchema = ReturnType<typeof estim2bAttributesSchema>;
 
-type EStim2bValuesWithPulse = Extract<Static<ReturnType<typeof estim2bAttributesSchema>>, Record<EStim2bPulseAttribute, number>>;
-
-export type EStim2bAttributeValues = Omit<EStim2bValuesWithPulse, EStim2bPulseAttribute>
-    & Partial<Pick<EStim2bValuesWithPulse, EStim2bPulseAttribute>>;
+export type EStim2bAttributeValues = Static<EStim2bAttributesSchema>;
 
 export type EStim2bBatteryStatus = EStim2bAttributeValues['batteryStatus'];
 
-export const getPulseConfigForMode = (mode: EStim2bMode): PulseConfig | undefined => {
+/** @throws Error for unknown modes. */
+export const getPulseConfigForMode = (mode: EStim2bMode): PulseConfig => {
     switch (mode) {
         case EStim2bMode.pulse:
             return { pulseFrequencyLabel: 'Pulse Feel', pulsePwmLabel: 'Pulse PWM' };
@@ -104,6 +98,6 @@ export const getPulseConfigForMode = (mode: EStim2bMode): PulseConfig | undefine
         case EStim2bMode.training:
             return { pulseFrequencyLabel: 'Jump Size', pulsePwmLabel: 'Pulse Feel' };
         default:
-            return undefined;
+            throw new Error(`Unknown EStim2b mode: ${String(mode)}`);
     }
 };

@@ -1,7 +1,8 @@
 import { Exclude, Expose } from 'class-transformer';
 import SlvCtrlPlusDevice from './slvCtrlPlusDevice.js';
 import DeviceState from '../../deviceState.js';
-import type { DeviceAttributeValues, DeviceDataApplyError, DeviceDataSchema, DeviceDataUpdate, DeviceInfo } from '../../device.js';
+import type { DeviceAttributeValues, DeviceDataApplyError, DeviceDataUpdate, DeviceInfo } from '../../device.js';
+import type { TObject } from '@sinclair/typebox';
 import type SlvCtrlProtocol from './slvCtrlProtocol.js';
 import type DeviceBidirectionalTransport from '../../transport/deviceBidirectionalTransport.js';
 import type EventEmitter from 'events';
@@ -35,7 +36,7 @@ export default class GenericSlvCtrlPlusDevice extends SlvCtrlPlusDevice
         protocol: SlvCtrlProtocol,
         transport: DeviceBidirectionalTransport,
         protocolVersion: number,
-        attributesSchema: DeviceDataSchema<DeviceAttributeValues>,
+        attributesSchema: TObject,
         attributes: DeviceAttributeValues,
         validatorFactory: JsonSchemaValidatorFactory,
         eventEmitter: EventEmitter,
@@ -60,7 +61,7 @@ export default class GenericSlvCtrlPlusDevice extends SlvCtrlPlusDevice
         return this.serialTimeout;
     }
 
-    protected override async applyDeviceData(update: DeviceDataUpdate<DeviceAttributeValues>): Promise<DeviceDataApplyError[]> {
+    protected override async applyDeviceData(update: DeviceDataUpdate<TObject>): Promise<DeviceDataApplyError[]> {
         const errors: DeviceDataApplyError[] = [];
 
         for (const [key, value] of Object.entries(update)) {

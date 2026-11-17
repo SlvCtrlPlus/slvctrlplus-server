@@ -1,4 +1,5 @@
-import type { DeviceAttributeValues, DeviceDataSchema } from '../../device.js';
+import type { DeviceAttributeValues } from '../../device.js';
+import type { TObject } from '@sinclair/typebox';
 import type { DecodeResult, InferMessage, InferResponse, MessageWithResponse } from '../deviceProtocol.js';
 import type DeviceProtocol from '../deviceProtocol.js';
 
@@ -25,7 +26,7 @@ export type SlvCtrlProtocolResponse = {
 export type SlvCtrlProtocolMessage = MessageWithResponse<SlvCtrlProtocolCommand, SlvCtrlProtocolResponse>;
 
 export type SlvCtrlPlusDeviceParseResult = {
-    schema: DeviceDataSchema<DeviceAttributeValues>;
+    schema: TObject;
     data: DeviceAttributeValues;
 };
 

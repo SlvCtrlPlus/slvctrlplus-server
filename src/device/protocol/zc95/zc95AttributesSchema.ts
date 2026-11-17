@@ -1,5 +1,5 @@
 import { Type } from '@sinclair/typebox';
-import type { Static, TInteger } from '@sinclair/typebox';
+import type { Static, TInteger, TLiteral } from '@sinclair/typebox';
 import { intProperty, listProperty, rangeProperty } from '../../attribute/attributeSchema.js';
 import type { Choice } from '../../attribute/attributeSchema.js';
 import type { MenuItem, MinMaxMenuItem, MultiChoiceMenuItem, PatternsMsgResponse } from './zc95MessageFactory.js';
@@ -100,8 +100,13 @@ export const zc95AttributesSchema = (input: Zc95SchemaInput) => {
     return Type.Union([stoppedSchema, ...startedSchemas]);
 };
 
+export type Zc95AttributesSchema = ReturnType<typeof zc95AttributesSchema>;
+
+/** The started branch schema(s) of the union. */
+export type Zc95StartedAttributesSchema = Extract<Zc95AttributesSchema['anyOf'][number], { properties: { patternStarted: TLiteral<true> } }>;
+
 /** Derived value type from the schema — discriminated union on `patternStarted`. */
-export type Zc95AttributeValues = Static<ReturnType<typeof zc95AttributesSchema>>;
+export type Zc95AttributeValues = Static<Zc95AttributesSchema>;
 
 /** The started branch(es) of the discriminated union — may or may not have powerChannels. */
 export type Zc95StartedAttributes = Extract<Zc95AttributeValues, { patternStarted: true }>;

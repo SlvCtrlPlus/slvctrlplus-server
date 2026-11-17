@@ -1,12 +1,11 @@
-import type { ExtractConfig } from './virtualDeviceLogic.js';
-import type VirtualDeviceLogic from './virtualDeviceLogic.js';
+import type { AnyVirtualDeviceLogic, ExtractConfig } from './virtualDeviceLogic.js';
 import type Logger from '../../../logging/Logger.js';
 import type VirtualDeviceLogicFactory from './virtualDeviceLogicFactory.js';
 
-type Constructor<TDeviceLogic extends VirtualDeviceLogic> = new (config: ExtractConfig<TDeviceLogic>, logger: Logger) => TDeviceLogic;
+type Constructor<TDeviceLogic extends AnyVirtualDeviceLogic> = new (config: ExtractConfig<TDeviceLogic>, logger: Logger) => TDeviceLogic;
 
 export default class GenericVirtualDeviceLogicFactory<
-    TDeviceLogic extends VirtualDeviceLogic,
+    TDeviceLogic extends AnyVirtualDeviceLogic,
 > implements VirtualDeviceLogicFactory<TDeviceLogic>
 {
     private readonly ctor: Constructor<TDeviceLogic>;
@@ -18,7 +17,7 @@ export default class GenericVirtualDeviceLogicFactory<
         this.logger = logger;
     }
 
-    public static from<TDeviceLogic extends VirtualDeviceLogic>(
+    public static from<TDeviceLogic extends AnyVirtualDeviceLogic>(
         genericVirtualDeviceLogicLogicConstructor: Constructor<TDeviceLogic>,
         logger: Logger,
     ): GenericVirtualDeviceLogicFactory<TDeviceLogic> {

@@ -1,6 +1,7 @@
 import type { Peripheral } from '@stoprocent/noble';
 import BaseError from 'modern-errors';
-import type { DeviceAttributeValues, DeviceDataSchema, DeviceInfo, DeviceNotifications, NoDeviceNotifications, WithUntypedData } from './device.js';
+import type { DeviceInfo, DeviceNotifications, DeviceSchema, NoDeviceNotifications, WithUntypedData } from './device.js';
+import type { Static, TObject } from '@sinclair/typebox';
 import Device from './device.js';
 import type { AnyDeviceConfig, NoDeviceConfig } from './deviceConfig.js';
 import { Expose } from 'class-transformer';
@@ -13,10 +14,10 @@ import type JsonSchemaValidatorFactory from '../schemaValidation/JsonSchemaValid
 export type AnyBleDevice = WithUntypedData<BleDevice>;
 
 export default abstract class BleDevice<
-    TDeviceData extends DeviceAttributeValues = DeviceAttributeValues,
+    TAttributesSchema extends DeviceSchema = TObject,
     TNotifications extends DeviceNotifications = NoDeviceNotifications,
     TConfig extends AnyDeviceConfig = NoDeviceConfig,
-> extends Device<TDeviceData, TNotifications, TConfig>
+> extends Device<TAttributesSchema, TNotifications, TConfig>
 {
     private static readonly RSSI_UPDATE_INTERVAL_MS = 5000;
     private static readonly RECONNECT_TIMEOUT_MS = 3000;
@@ -35,8 +36,8 @@ export default abstract class BleDevice<
     protected constructor(
         deviceInfo: DeviceInfo,
         peripheral: Peripheral,
-        attributesSchema: DeviceDataSchema<TDeviceData>,
-        attributes: TDeviceData,
+        attributesSchema: TAttributesSchema,
+        attributes: Static<TAttributesSchema>,
         validatorFactory: JsonSchemaValidatorFactory,
         config: TConfig,
         eventEmitter: EventEmitter,

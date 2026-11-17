@@ -2,7 +2,6 @@ import VirtualDeviceLogic from '../virtualDeviceLogic.js';
 import type { VirtualDeviceSetup } from '../virtualDeviceLogic.js';
 import type { NoDeviceConfig } from '../../../deviceConfig.js';
 import { Type } from '@sinclair/typebox';
-import type { Static } from '@sinclair/typebox';
 import { strProperty } from '../../../attribute/attributeSchema.js';
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
@@ -10,9 +9,9 @@ const displayAttributesSchema = () => Type.Object({
     content: strProperty({ label: 'Content' }),
 }, { additionalProperties: false });
 
-type DisplayDeviceData = Static<ReturnType<typeof displayAttributesSchema>>;
+type DisplayAttributesSchema = ReturnType<typeof displayAttributesSchema>;
 
-export default class DisplayVirtualDeviceLogic extends VirtualDeviceLogic<DisplayDeviceData> {
+export default class DisplayVirtualDeviceLogic extends VirtualDeviceLogic<DisplayAttributesSchema> {
     private static readonly REFRESH_INTERVAL_MS = 175;
 
     public constructor(config: NoDeviceConfig) {
@@ -28,7 +27,7 @@ export default class DisplayVirtualDeviceLogic extends VirtualDeviceLogic<Displa
         return DisplayVirtualDeviceLogic.REFRESH_INTERVAL_MS;
     }
 
-    public override configureDevice(): VirtualDeviceSetup<DisplayDeviceData> {
+    public override configureDevice(): VirtualDeviceSetup<DisplayAttributesSchema> {
         return {
             schema: displayAttributesSchema(),
             data: {

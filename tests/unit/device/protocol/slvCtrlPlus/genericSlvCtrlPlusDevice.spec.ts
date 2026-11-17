@@ -11,8 +11,8 @@ import EventEmitter from 'events';
 import { DeviceId } from '../../../../../src/device/deviceId.js';
 import type JsonSchemaValidatorFactory from '../../../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
 import type JsonSchemaValidator from '../../../../../src/schemaValidation/JsonSchemaValidator.js';
-import type { DeviceAttributeValues, DeviceDataSchema } from '../../../../../src/device/device.js';
-import type { TSchema } from '@sinclair/typebox';
+import type { DeviceAttributeValues } from '../../../../../src/device/device.js';
+import type { TObject, TSchema } from '@sinclair/typebox';
 
 function createMockValidatorFactory(): JsonSchemaValidatorFactory {
     const mockValidator = mock<JsonSchemaValidator<TSchema>>();
@@ -28,7 +28,7 @@ function createMockValidatorFactory(): JsonSchemaValidatorFactory {
 describe('GenericSlvCtrlPlusDevice', () => {
 
     function createDevice(
-        schema: DeviceDataSchema<DeviceAttributeValues>,
+        schema: TObject,
         data: DeviceAttributeValues,
         protocol: SlvCtrlProtocol,
         transport: DeviceBidirectionalTransport,

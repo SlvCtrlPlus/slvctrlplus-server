@@ -37,22 +37,22 @@ function createMockValidatorFactory(): JsonSchemaValidatorFactory {
 // Stub device with a single 'label' string attribute
 // ---------------------------------------------------------------------------
 
-type StubDeviceData = { label: string };
+const stubAttributesSchema = Type.Object({
+    label: strProperty({ label: 'Label' }),
+});
 
-class StubDevice extends Device<StubDeviceData> {
-    public readonly updateCalls: Array<DeviceDataUpdate<StubDeviceData>> = [];
+type StubAttributesSchema = typeof stubAttributesSchema;
+
+class StubDevice extends Device<StubAttributesSchema> {
+    public readonly updateCalls: Array<DeviceDataUpdate<StubAttributesSchema>> = [];
 
     public constructor(id: DeviceId, name: string) {
         const logger = mock<Logger>();
         logger.child.mockReturnValue(mock<Logger>());
 
-        const schema = Type.Object({
-            label: strProperty({ label: 'Label' }),
-        });
-
         super(
             { deviceId: id, deviceName: name, provider: 'test', connectedSince: new Date(), controllable: true },
-            schema,
+            stubAttributesSchema,
             { label: 'hello' },
             createMockValidatorFactory(),
             {},
@@ -61,7 +61,7 @@ class StubDevice extends Device<StubDeviceData> {
         );
     }
 
-    protected override async applyDeviceData(update: DeviceDataUpdate<StubDeviceData>): Promise<DeviceDataApplyError[]> {
+    protected override async applyDeviceData(update: DeviceDataUpdate<StubAttributesSchema>): Promise<DeviceDataApplyError[]> {
         this.updateCalls.push(update);
         Object.assign(this.data, update);
         return [];

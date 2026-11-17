@@ -4,7 +4,7 @@ import { mock } from 'vitest-mock-extended';
 import { Type } from '@sinclair/typebox';
 import type { TSchema } from '@sinclair/typebox';
 import Device from '../../../src/device/device.js';
-import type { DeviceAttributeValues, DeviceDataApplyError, DeviceDataSchema, DeviceDataUpdate } from '../../../src/device/device.js';
+import type { DeviceAttributeValues, DeviceDataApplyError, DeviceDataUpdate, DeviceSchema } from '../../../src/device/device.js';
 import DeviceDataValidationError from '../../../src/device/deviceDataValidationError.js';
 import { DeviceId } from '../../../src/device/deviceId.js';
 import Logger from '../../../src/logging/Logger.js';
@@ -12,10 +12,10 @@ import type JsonSchemaValidatorFactory from '../../../src/schemaValidation/JsonS
 import type JsonSchemaValidator from '../../../src/schemaValidation/JsonSchemaValidator.js';
 import { boolProperty, intProperty, readOnlyProperty } from '../../../src/device/attribute/attributeSchema.js';
 
-class SchemaTestDevice extends Device {
-    public readonly applied = vi.fn<(update: DeviceDataUpdate<DeviceAttributeValues>) => void>();
+class SchemaTestDevice extends Device<DeviceSchema> {
+    public readonly applied = vi.fn<(update: DeviceDataUpdate<DeviceSchema>) => void>();
 
-    public constructor(schema: DeviceDataSchema<DeviceAttributeValues>, data: DeviceAttributeValues) {
+    public constructor(schema: DeviceSchema, data: DeviceAttributeValues) {
         const validator = mock<JsonSchemaValidator<TSchema>>();
         validator.validate.mockReturnValue(true);
 
@@ -36,7 +36,7 @@ class SchemaTestDevice extends Device {
         );
     }
 
-    protected override async applyDeviceData(update: DeviceDataUpdate<DeviceAttributeValues>): Promise<DeviceDataApplyError[]> {
+    protected override async applyDeviceData(update: DeviceDataUpdate<DeviceSchema>): Promise<DeviceDataApplyError[]> {
         this.applied(update);
 
         return Promise.resolve([]);

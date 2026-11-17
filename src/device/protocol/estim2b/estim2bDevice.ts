@@ -1,7 +1,6 @@
-import type { DeviceDataApplyError, DeviceDataSchema, DeviceDataUpdate, DeviceInfo } from '../../device.js';
+import type { DeviceDataApplyError, DeviceDataUpdate, DeviceInfo } from '../../device.js';
 import type { Estim2bCommand, EStim2bStatus } from './estim2bProtocol.js';
 import type EStim2bProtocol from './estim2bProtocol.js';
-import type { EStim2bMode } from './estim2bProtocol.js';
 import { Exclude, Expose } from 'class-transformer';
 import type DeviceBidirectionalTransport from '../../transport/deviceBidirectionalTransport.js';
 import PeripheralDevice from '../../peripheralDevice.js';
@@ -10,10 +9,10 @@ import type EventEmitter from 'events';
 import type Logger from '../../../logging/Logger.js';
 import type JsonSchemaValidatorFactory from '../../../schemaValidation/JsonSchemaValidatorFactory.js';
 import { estim2bAttributesSchema, getPulseConfigForMode } from './estim2bAttributesSchema.js';
-import type { EStim2bAttributeValues, EStim2bBatteryStatus } from './estim2bAttributesSchema.js';
+import type { EStim2bAttributesSchema, EStim2bAttributeValues, EStim2bBatteryStatus, PulseConfig } from './estim2bAttributesSchema.js';
 
 @Exclude()
-export default class EStim2bDevice extends PeripheralDevice<EStim2bProtocol, EStim2bAttributeValues>
+export default class EStim2bDevice extends PeripheralDevice<EStim2bProtocol, EStim2bAttributesSchema>
 {
     private static readonly REFRESH_INTERVAL_MS = 175;
     private static readonly TRANSPORT_TIMEOUT_MS = 250;
@@ -28,10 +27,10 @@ export default class EStim2bDevice extends PeripheralDevice<EStim2bProtocol, ESt
 
     public constructor(
         deviceInfo: DeviceInfo,
-        status: EStim2bStatus,
+        fwVersion: string,
         protocol: EStim2bProtocol,
         transport: DeviceBidirectionalTransport,
-        attributesSchema: DeviceDataSchema<EStim2bAttributeValues>,
+        attributesSchema: EStim2bAttributesSchema,
         attributes: EStim2bAttributeValues,
         validatorFactory: JsonSchemaValidatorFactory,
         eventEmitter: EventEmitter,
@@ -39,11 +38,25 @@ export default class EStim2bDevice extends PeripheralDevice<EStim2bProtocol, ESt
     ) {
         super(deviceInfo, protocol, transport, attributesSchema, attributes, validatorFactory, {}, eventEmitter, logger);
 
-        this.fwVersion = status.firmwareVersion;
+        this.fwVersion = fwVersion;
+    }
 
-        // Apply initial mode-based schema + values
-        this.rebuildSchemaForMode(status.currentMode);
-        this.updateAttributeValuesFromStatus(status);
+    /** Builds the attribute values matching `estim2bAttributesSchema(pulseConfig)` from a device status. */
+    public static attributesFromStatus(status: EStim2bStatus, pulseConfig: PulseConfig): EStim2bAttributeValues {
+        const attributes = {
+            mode: status.currentMode,
+            channelALevel: Math.round(status.channelALevel),
+            channelBLevel: Math.round(status.channelBLevel),
+            channelsJoined: status.channelsJoined,
+            highPowerMode: status.powerMode === 'H',
+            batteryStatus: EStim2bDevice.humanReadableBatteryLevel(status.batteryLevel),
+        };
+
+        if (pulseConfig.pulsePwmLabel === undefined) {
+            return { ...attributes, pulseFrequency: Math.round(status.pulseFrequency) };
+        }
+
+        return { ...attributes, pulseFrequency: Math.round(status.pulseFrequency), pulsePwm: Math.round(status.pulsePwm) };
     }
 
     public static humanReadableBatteryLevel(adc: number): EStim2bBatteryStatus {
@@ -59,14 +72,13 @@ export default class EStim2bDevice extends PeripheralDevice<EStim2bProtocol, ESt
     }
 
     // eslint-disable-next-line complexity
-    protected override async applyDeviceData(update: DeviceDataUpdate<EStim2bAttributeValues>): Promise<DeviceDataApplyError[]> {
+    protected override async applyDeviceData(update: DeviceDataUpdate<EStim2bAttributesSchema>): Promise<DeviceDataApplyError[]> {
         const errors: DeviceDataApplyError[] = [];
 
         if ('mode' in update && update.mode !== undefined) {
             try {
                 const result = await this.sendCommand(this.protocol.createSetModeCommand(update.mode));
-                this.rebuildSchemaForMode(result.currentMode);
-                this.updateAttributeValuesFromStatus(result);
+                this.applyStatus(result);
             } catch (e: unknown) {
                 errors.push({ path: '/mode', message: e instanceof Error ? e.message : String(e) });
             }
@@ -75,7 +87,7 @@ export default class EStim2bDevice extends PeripheralDevice<EStim2bProtocol, ESt
         if ('channelALevel' in update && update.channelALevel !== undefined) {
             try {
                 const result = await this.sendCommand(this.protocol.createSetPowerCommand('A', update.channelALevel));
-                this.updateAttributeValuesFromStatus(result);
+                this.applyStatus(result);
             } catch (e: unknown) {
                 errors.push({ path: '/channelALevel', message: e instanceof Error ? e.message : String(e) });
             }
@@ -84,7 +96,7 @@ export default class EStim2bDevice extends PeripheralDevice<EStim2bProtocol, ESt
         if ('channelBLevel' in update && update.channelBLevel !== undefined) {
             try {
                 const result = await this.sendCommand(this.protocol.createSetPowerCommand('B', update.channelBLevel));
-                this.updateAttributeValuesFromStatus(result);
+                this.applyStatus(result);
             } catch (e: unknown) {
                 errors.push({ path: '/channelBLevel', message: e instanceof Error ? e.message : String(e) });
             }
@@ -93,7 +105,7 @@ export default class EStim2bDevice extends PeripheralDevice<EStim2bProtocol, ESt
         if ('pulseFrequency' in update && update.pulseFrequency !== undefined) {
             try {
                 const result = await this.sendCommand(this.protocol.createSetPulseFrequencyCommand(update.pulseFrequency));
-                this.updateAttributeValuesFromStatus(result);
+                this.applyStatus(result);
             } catch (e: unknown) {
                 errors.push({ path: '/pulseFrequency', message: e instanceof Error ? e.message : String(e) });
             }
@@ -102,7 +114,7 @@ export default class EStim2bDevice extends PeripheralDevice<EStim2bProtocol, ESt
         if ('pulsePwm' in update && update.pulsePwm !== undefined) {
             try {
                 const result = await this.sendCommand(this.protocol.createSetPulsePwmCommand(update.pulsePwm));
-                this.updateAttributeValuesFromStatus(result);
+                this.applyStatus(result);
             } catch (e: unknown) {
                 errors.push({ path: '/pulsePwm', message: e instanceof Error ? e.message : String(e) });
             }
@@ -111,7 +123,7 @@ export default class EStim2bDevice extends PeripheralDevice<EStim2bProtocol, ESt
         if ('highPowerMode' in update && update.highPowerMode !== undefined) {
             try {
                 const result = await this.sendCommand(this.protocol.createSetPowerModeCommand(update.highPowerMode ? 'H' : 'L'));
-                this.updateAttributeValuesFromStatus(result);
+                this.applyStatus(result);
             } catch (e: unknown) {
                 errors.push({ path: '/highPowerMode', message: e instanceof Error ? e.message : String(e) });
             }
@@ -122,51 +134,18 @@ export default class EStim2bDevice extends PeripheralDevice<EStim2bProtocol, ESt
 
     protected override async doRefresh(): Promise<void> {
         const status = await this.sendCommand(this.protocol.createGetStatusCommand());
-        this.rebuildSchemaForMode(status.currentMode);
-        this.updateAttributeValuesFromStatus(status);
+        this.applyStatus(status);
     }
 
-    private updateAttributeValuesFromStatus(status: EStim2bStatus): void {
-        this.data.mode = status.currentMode;
-        this.data.channelALevel = Math.round(status.channelALevel);
-        this.data.channelBLevel = Math.round(status.channelBLevel);
+    /** Replaces the attribute values with the given status, rebuilding the schema if the mode changed. */
+    private applyStatus(status: EStim2bStatus): void {
+        const pulseConfig = getPulseConfigForMode(status.currentMode);
 
-        if ('pulseFrequency' in this.data) {
-            this.data.pulseFrequency = Math.round(status.pulseFrequency);
+        if (status.currentMode !== this.data.mode) {
+            this.updateAttributesSchema(estim2bAttributesSchema(pulseConfig));
         }
 
-        if ('pulsePwm' in this.data) {
-            this.data.pulsePwm = Math.round(status.pulsePwm);
-        }
-
-        this.data.highPowerMode = status.powerMode === 'H';
-        this.data.channelsJoined = status.channelsJoined;
-        this.data.batteryStatus = EStim2bDevice.humanReadableBatteryLevel(status.batteryLevel);
-    }
-
-    private rebuildSchemaForMode(mode: EStim2bMode): void {
-        const pulseConfig = getPulseConfigForMode(mode);
-
-        if (undefined === pulseConfig) {
-            throw new Error(`Unknown EStim2b mode: ${mode}`);
-        }
-
-        const newSchema = estim2bAttributesSchema(pulseConfig);
-        this.updateAttributesSchema(newSchema);
-
-        // If pulsePwm was removed from schema but exists in data, clean it up
-        if (pulseConfig.pulsePwmLabel === undefined && 'pulsePwm' in this.data) {
-            delete this.data.pulsePwm;
-        }
-
-        // If pulseFrequency/pulsePwm were added to schema but don't exist in data, seed them
-        if (!('pulseFrequency' in this.data)) {
-            this.data.pulseFrequency = 0;
-        }
-
-        if (pulseConfig.pulsePwmLabel !== undefined && !('pulsePwm' in this.data)) {
-            this.data.pulsePwm = 0;
-        }
+        this.data = EStim2bDevice.attributesFromStatus(status, pulseConfig);
     }
 
     private async sendCommand(command: Estim2bCommand): Promise<EStim2bStatus>

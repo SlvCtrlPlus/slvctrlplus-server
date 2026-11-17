@@ -1,6 +1,6 @@
 import { Exclude } from 'class-transformer';
 import type EventEmitter from 'events';
-import type { DeviceDataApplyError, DeviceDataSchema, DeviceDataUpdate, DeviceInfo } from '../../device.js';
+import type { DeviceDataApplyError, DeviceDataUpdate, DeviceInfo } from '../../device.js';
 import { DeviceEvent } from '../../device.js';
 import type { NoDeviceConfig } from '../../deviceConfig.js';
 import type { Peripheral } from '@stoprocent/noble';
@@ -13,7 +13,7 @@ import type BleUartDeviceTransport from '../../transport/bleDeviceTransport.js';
 import { HALF_FACTOR, MIN_AS_SECONDS, SECOND_AS_MILLISECONDS } from '../../../util/numbers.js';
 import { hasExactLength } from '../../../util/typeUtils.js';
 import { BYTE_MAX } from '../../../util/numbers.js';
-import type { AiroticAttributeValues, BpmTrend } from './airoticAttributesSchema.js';
+import type { AiroticAttributesSchema, AiroticAttributeValues, BpmTrend } from './airoticAttributesSchema.js';
 import type JsonSchemaValidatorFactory from '../../../schemaValidation/JsonSchemaValidatorFactory.js';
 
 const BREATH_WINDOW_MS = 60_000;
@@ -32,7 +32,7 @@ export type AiroticDeviceNotifications = {
 };
 
 @Exclude()
-export default class AiroticDevice extends BleDevice<AiroticAttributeValues, AiroticDeviceNotifications>
+export default class AiroticDevice extends BleDevice<AiroticAttributesSchema, AiroticDeviceNotifications>
 {
     private static readonly BREATHS_MIN_SAMPLE_COUNT = 2;
 
@@ -49,7 +49,7 @@ export default class AiroticDevice extends BleDevice<AiroticAttributeValues, Air
         peripheral: Peripheral,
         transport: BleUartDeviceTransport,
         messageResponseHandler: MessageResponseHandler<AiroticProtocol>,
-        attributesSchema: DeviceDataSchema<AiroticAttributeValues>,
+        attributesSchema: AiroticAttributesSchema,
         attributes: AiroticAttributeValues,
         validatorFactory: JsonSchemaValidatorFactory,
         config: NoDeviceConfig,
@@ -74,7 +74,7 @@ export default class AiroticDevice extends BleDevice<AiroticAttributeValues, Air
         await this.transport.close();
     }
 
-    protected override async applyDeviceData(update: DeviceDataUpdate<AiroticAttributeValues>): Promise<DeviceDataApplyError[]> {
+    protected override async applyDeviceData(update: DeviceDataUpdate<AiroticAttributesSchema>): Promise<DeviceDataApplyError[]> {
         const errors: DeviceDataApplyError[] = [];
 
         if ('restColor' in update && update.restColor !== undefined) {

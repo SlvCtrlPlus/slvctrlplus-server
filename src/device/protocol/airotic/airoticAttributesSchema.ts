@@ -18,7 +18,9 @@ const airoticAttributesSchema = () => Type.Object({
     bpmTrend: Type.Optional(readOnlyProperty(choiceProperty(strProperty({ label: 'BPM Trend' }), { choices: bpmTrendChoices }))),
 }, { additionalProperties: false });
 
-export type AiroticAttributeValues = Static<ReturnType<typeof airoticAttributesSchema>>;
+export type AiroticAttributesSchema = ReturnType<typeof airoticAttributesSchema>;
+
+export type AiroticAttributeValues = Static<AiroticAttributesSchema>;
 
 export type BpmTrend = NonNullable<AiroticAttributeValues['bpmTrend']>;
 

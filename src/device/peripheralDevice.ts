@@ -1,4 +1,5 @@
-import type { DeviceAttributeValues, DeviceDataSchema, DeviceInfo, DeviceNotifications, NoDeviceNotifications, WithUntypedData } from './device.js';
+import type { DeviceInfo, DeviceNotifications, DeviceSchema, NoDeviceNotifications, WithUntypedData } from './device.js';
+import type { Static, TObject } from '@sinclair/typebox';
 import Device from './device.js';
 import type BidirectionalDeviceTransport from './transport/deviceBidirectionalTransport.js';
 import type { AnyDeviceProtocol, AnyMessageWithResponse } from './protocol/deviceProtocol.js';
@@ -13,10 +14,10 @@ export type AnyPeripheralDevice = WithUntypedData<PeripheralDevice<AnyDeviceProt
 
 export default abstract class PeripheralDevice<
     TProtocol extends DeviceProtocol<AnyMessageWithResponse>,
-    TDeviceData extends DeviceAttributeValues = DeviceAttributeValues,
+    TAttributesSchema extends DeviceSchema = TObject,
     TNotifications extends DeviceNotifications = NoDeviceNotifications,
     TConfig extends AnyDeviceConfig = NoDeviceConfig,
-> extends Device<TDeviceData, TNotifications, TConfig>
+> extends Device<TAttributesSchema, TNotifications, TConfig>
 {
     protected readonly transport: BidirectionalDeviceTransport;
 
@@ -26,8 +27,8 @@ export default abstract class PeripheralDevice<
         deviceInfo: DeviceInfo,
         protocol: TProtocol,
         transport: BidirectionalDeviceTransport,
-        attributesSchema: DeviceDataSchema<TDeviceData>,
-        attributes: TDeviceData,
+        attributesSchema: TAttributesSchema,
+        attributes: Static<TAttributesSchema>,
         validatorFactory: JsonSchemaValidatorFactory,
         config: TConfig,
         eventEmitter: EventEmitter,

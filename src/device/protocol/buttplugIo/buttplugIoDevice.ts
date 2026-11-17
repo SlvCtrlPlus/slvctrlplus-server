@@ -1,15 +1,14 @@
 import { Exclude, Expose } from 'class-transformer';
 import type { ButtplugClientDevice } from 'buttplug';
 import { ActuatorType } from 'buttplug';
-import type { DeviceDataApplyError, DeviceDataSchema, DeviceDataUpdate, DeviceAttributeValues, DeviceInfo } from '../../device.js';
+import type { DeviceDataApplyError, DeviceDataUpdate, DeviceAttributeValues, DeviceInfo } from '../../device.js';
+import type { TObject } from '@sinclair/typebox';
 import Device from '../../device.js';
 import type EventEmitter from 'events';
 import { asyncHandler } from '../../../util/async.js';
 import type Logger from '../../../logging/Logger.js';
 import { logError } from '../../../util/error.js';
 import type JsonSchemaValidatorFactory from '../../../schemaValidation/JsonSchemaValidatorFactory.js';
-
-export type ButtplugIoDeviceAttributeValues = DeviceAttributeValues;
 
 @Exclude()
 export default class ButtplugIoDevice extends Device
@@ -31,8 +30,8 @@ export default class ButtplugIoDevice extends Device
         deviceInfo: DeviceInfo,
         deviceModel: string,
         buttplugClientDevice: ButtplugClientDevice,
-        attributesSchema: DeviceDataSchema<ButtplugIoDeviceAttributeValues>,
-        attributes: ButtplugIoDeviceAttributeValues,
+        attributesSchema: TObject,
+        attributes: DeviceAttributeValues,
         validatorFactory: JsonSchemaValidatorFactory,
         actuatorStepCounts: ReadonlyMap<string, number>,
         eventEmitter: EventEmitter,
@@ -61,7 +60,7 @@ export default class ButtplugIoDevice extends Device
         return this.buttplugClientDevice;
     }
 
-    protected override async applyDeviceData(update: DeviceDataUpdate<ButtplugIoDeviceAttributeValues>): Promise<DeviceDataApplyError[]> {
+    protected override async applyDeviceData(update: DeviceDataUpdate<TObject>): Promise<DeviceDataApplyError[]> {
         const errors: DeviceDataApplyError[] = [];
 
         for (const [key, value] of Object.entries(update)) {

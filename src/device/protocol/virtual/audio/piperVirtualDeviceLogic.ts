@@ -32,10 +32,10 @@ const piperAttributesSchema = () => Type.Object({
     queuing: boolProperty({ label: 'Queuing enabled' }),
 }, { additionalProperties: false });
 
-type PiperDeviceData = Static<ReturnType<typeof piperAttributesSchema>>;
+type PiperAttributesSchema = ReturnType<typeof piperAttributesSchema>;
 
 export default class PiperVirtualDeviceLogic extends VirtualDeviceLogic<
-    PiperDeviceData,
+    PiperAttributesSchema,
     PiperVirtualDeviceConfig
 > {
     private static readonly stdoutDrainIdleTimeoutMs = 500;
@@ -98,7 +98,7 @@ export default class PiperVirtualDeviceLogic extends VirtualDeviceLogic<
         }
     }
 
-    public override configureDevice(): VirtualDeviceSetup<PiperDeviceData> {
+    public override configureDevice(): VirtualDeviceSetup<PiperAttributesSchema> {
         return {
             schema: piperAttributesSchema(),
             data: {

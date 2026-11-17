@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
+import type { MockProxy } from 'vitest-mock-extended';
 import type { TSchema } from '@sinclair/typebox';
 import EStim2bDevice from '../../../../../src/device/protocol/estim2b/estim2bDevice.js';
 import EStim2bProtocol, { EStim2bMode, EStim2bStatus } from '../../../../../src/device/protocol/estim2b/estim2bProtocol.js';
@@ -8,11 +9,10 @@ import { DeviceId } from '../../../../../src/device/deviceId.js';
 import Logger from '../../../../../src/logging/Logger.js';
 import EventEmitter from 'events';
 import { estim2bAttributesSchema, getPulseConfigForMode } from '../../../../../src/device/protocol/estim2b/estim2bAttributesSchema.js';
-import type { EStim2bAttributeValues } from '../../../../../src/device/protocol/estim2b/estim2bAttributesSchema.js';
 import type JsonSchemaValidatorFactory from '../../../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
 import type JsonSchemaValidator from '../../../../../src/schemaValidation/JsonSchemaValidator.js';
 
-function createMockValidatorFactory(): JsonSchemaValidatorFactory {
+function createMockValidatorFactory(): MockProxy<JsonSchemaValidatorFactory> {
     const mockValidator = mock<JsonSchemaValidator<TSchema>>();
     mockValidator.validate.mockReturnValue(true);
     mockValidator.getValidationErrors.mockReturnValue([]);
@@ -38,27 +38,14 @@ describe('EStim2bDevice', () => {
         };
     }
 
-    function createAttributes(mode: EStim2bMode = EStim2bMode.pulse): EStim2bAttributeValues {
-        const pulseConfig = getPulseConfigForMode(mode);
-        return {
-            mode: mode,
-            channelALevel: 0,
-            channelBLevel: 0,
-            ...(pulseConfig !== undefined ? { pulseFrequency: 0 } : {}),
-            ...(pulseConfig?.pulsePwmLabel !== undefined ? { pulsePwm: 0 } : {}),
-            channelsJoined: false,
-            highPowerMode: false,
-            batteryStatus: 'critical',
-        };
-    }
-
     function createDevice(
         status: EStim2bStatus,
         protocol: EStim2bProtocol,
         transport: DeviceBidirectionalTransport,
+        validatorFactory: JsonSchemaValidatorFactory = createMockValidatorFactory(),
     ): EStim2bDevice {
         const pulseConfig = getPulseConfigForMode(status.currentMode);
-        const schema = estim2bAttributesSchema(pulseConfig ?? undefined);
+        const schema = estim2bAttributesSchema(pulseConfig);
         return new EStim2bDevice(
             {
                 deviceId: DeviceId.create('device-id'),
@@ -67,12 +54,12 @@ describe('EStim2bDevice', () => {
                 connectedSince: new Date(),
                 controllable: true,
             },
-            status,
+            status.firmwareVersion,
             protocol,
             transport,
             schema,
-            createAttributes(status.currentMode),
-            createMockValidatorFactory(),
+            EStim2bDevice.attributesFromStatus(status, pulseConfig),
+            validatorFactory,
             new EventEmitter(),
             mock<Logger>(),
         );
@@ -200,7 +187,9 @@ describe('EStim2bDevice', () => {
 
         expect(mockProtocol.createSetPulsePwmCommand).toHaveBeenCalledWith(25);
         expect(mockTransport.sendAndAwaitReceive).toHaveBeenCalledWith(encodedCommand, 250);
-        expect(device.getDeviceData().pulsePwm).toStrictEqual(25);
+        const data = device.getDeviceData();
+        assert('pulsePwm' in data);
+        expect(data.pulsePwm).toStrictEqual(25);
     });
 
     it('sets high power mode to high', async () => {
@@ -311,6 +300,7 @@ describe('EStim2bDevice', () => {
         expect(mockTransport.sendAndAwaitReceive).toHaveBeenCalledWith(encodedCommand, 250);
 
         const data = device.getDeviceData();
+        assert('pulsePwm' in data);
         expect(data.channelALevel).toStrictEqual(75);
         expect(data.channelBLevel).toStrictEqual(40);
         expect(data.pulseFrequency).toStrictEqual(80);
@@ -318,5 +308,43 @@ describe('EStim2bDevice', () => {
         expect(data.highPowerMode).toStrictEqual(true);
         expect(data.channelsJoined).toStrictEqual(true);
         expect(data.batteryStatus).toStrictEqual('low');
+    });
+
+    describe('schema rebuild on status updates', () => {
+        function mockRefreshResponse(protocol: MockProxy<EStim2bProtocol>, transport: MockProxy<DeviceBidirectionalTransport>, status: EStim2bStatus): void {
+            protocol.createGetStatusCommand.mockReturnValue('');
+            protocol.encode.mockReturnValue(Buffer.from(''));
+            transport.sendAndAwaitReceive.mockResolvedValue(Buffer.from('response'));
+            protocol.decode.mockReturnValue({ message: status });
+        }
+
+        it('rebuilds the schema and drops attributes of the previous mode when the reported mode changes', async () => {
+            const mockProtocol = mock<EStim2bProtocol>();
+            const mockTransport = mock<DeviceBidirectionalTransport>();
+            const validatorFactory = createMockValidatorFactory();
+            mockRefreshResponse(mockProtocol, mockTransport, createStatus({ currentMode: EStim2bMode.continuous }));
+
+            const device = createDevice(createStatus({ currentMode: EStim2bMode.pulse }), mockProtocol, mockTransport, validatorFactory);
+            await device.refresh();
+
+            expect(validatorFactory.create).toHaveBeenCalledTimes(2);
+            expect(validatorFactory.create.mock.lastCall?.[0]).toHaveProperty(['properties', 'pulseFrequency']);
+            expect(validatorFactory.create.mock.lastCall?.[0]).not.toHaveProperty(['properties', 'pulsePwm']);
+            expect(device.getDeviceData()).not.toHaveProperty('pulsePwm');
+            expect(device.getDeviceData().mode).toStrictEqual(EStim2bMode.continuous);
+        });
+
+        it('keeps the schema when the reported mode is unchanged', async () => {
+            const mockProtocol = mock<EStim2bProtocol>();
+            const mockTransport = mock<DeviceBidirectionalTransport>();
+            const validatorFactory = createMockValidatorFactory();
+            mockRefreshResponse(mockProtocol, mockTransport, createStatus({ currentMode: EStim2bMode.pulse, channelALevel: 42 }));
+
+            const device = createDevice(createStatus({ currentMode: EStim2bMode.pulse }), mockProtocol, mockTransport, validatorFactory);
+            await device.refresh();
+
+            expect(validatorFactory.create).toHaveBeenCalledTimes(1);
+            expect(device.getDeviceData().channelALevel).toStrictEqual(42);
+        });
     });
 });

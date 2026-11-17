@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { Peripheral, PeripheralState } from '@stoprocent/noble';
 import { Type } from '@sinclair/typebox';
-import type { TSchema } from '@sinclair/typebox';
+import type { TObject, TSchema } from '@sinclair/typebox';
 import EventEmitter from 'events';
 import { DeviceId } from '../../../src/device/deviceId.js';
 import BleDevice from '../../../src/device/bleDevice.js';
-import type { DeviceAttributeValues, DeviceDataApplyError, DeviceDataUpdate } from '../../../src/device/device.js';
+import type { DeviceDataApplyError, DeviceDataUpdate } from '../../../src/device/device.js';
 import type { NoDeviceConfig } from '../../../src/device/deviceConfig.js';
 import Logger from '../../../src/logging/Logger.js';
 import DeviceState from '../../../src/device/deviceState.js';
@@ -26,7 +26,7 @@ function createMockValidatorFactory(): JsonSchemaValidatorFactory {
     return factory;
 }
 
-class TestBleDevice extends BleDevice<DeviceAttributeValues, NoDeviceConfig> {
+class TestBleDevice extends BleDevice<TObject, NoDeviceConfig> {
     public constructor(
         deviceId: DeviceId,
         deviceName: string,
@@ -49,7 +49,7 @@ class TestBleDevice extends BleDevice<DeviceAttributeValues, NoDeviceConfig> {
         );
     }
 
-    protected override async applyDeviceData(_update: DeviceDataUpdate<DeviceAttributeValues>): Promise<DeviceDataApplyError[]> {
+    protected override async applyDeviceData(_update: DeviceDataUpdate<TObject>): Promise<DeviceDataApplyError[]> {
         throw new Error('Not implemented');
     }
 }
