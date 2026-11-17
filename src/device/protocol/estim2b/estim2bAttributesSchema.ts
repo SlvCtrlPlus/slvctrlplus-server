@@ -1,5 +1,6 @@
 import { Type } from '@sinclair/typebox';
-import { intProperty, rangeProperty, listProperty, boolProperty, strProperty } from '../../attribute/attributeSchema.js';
+import type { Static } from '@sinclair/typebox';
+import { intProperty, rangeProperty, choiceProperty, boolProperty, strProperty } from '../../attribute/attributeSchema.js';
 import { EStim2bMode } from './estim2bProtocol.js';
 
 const CHANNEL_POWER_MIN = 0;
@@ -12,12 +13,17 @@ const formatMode = (str: string): string => {
     return withSpaces.charAt(0).toUpperCase() + withSpaces.slice(1);
 };
 
-const modeChoices = Object.entries(EStim2bMode)
-    .filter(([key]) => !isNaN(Number(key)))
-    .map(([key, value]) => ({
-        value: parseInt(key, 10),
-        label: typeof value === 'string' ? formatMode(value) : '',
-    }));
+const modeChoices = Object.values(EStim2bMode)
+    .filter((mode): mode is EStim2bMode => typeof mode === 'number')
+    .map(mode => ({ value: mode, label: formatMode(EStim2bMode[mode]) }));
+
+const batteryStatusChoices = [
+    { value: 'mains', label: 'Mains' },
+    { value: 'full', label: 'Full' },
+    { value: 'medium', label: 'Medium' },
+    { value: 'low', label: 'Low' },
+    { value: 'critical', label: 'Critical' },
+] as const;
 
 type PulseConfig = {
     pulseFrequencyLabel: string;
@@ -26,7 +32,7 @@ type PulseConfig = {
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type, @typescript-eslint/explicit-module-boundary-types -- inferred so Static<> carries the value type
 export const estim2bAttributesSchema = (pulse?: PulseConfig) => Type.Object({
-    mode: listProperty(intProperty({ label: 'Mode' }), { choices: modeChoices }),
+    mode: choiceProperty(intProperty({ label: 'Mode' }), { choices: modeChoices }),
     channelALevel: rangeProperty(intProperty({ label: 'Channel A' }), { min: CHANNEL_POWER_MIN, max: CHANNEL_POWER_MAX, incrementStep: 1 }),
     channelBLevel: rangeProperty(intProperty({ label: 'Channel B' }), { min: CHANNEL_POWER_MIN, max: CHANNEL_POWER_MAX, incrementStep: 1 }),
     ...(pulse !== undefined
@@ -41,19 +47,18 @@ export const estim2bAttributesSchema = (pulse?: PulseConfig) => Type.Object({
         : {}),
     channelsJoined: boolProperty({ label: 'Channels joined', readOnly: true }),
     highPowerMode: boolProperty({ label: 'High power mode' }),
-    batteryStatus: strProperty({ label: 'Battery', readOnly: true }),
+    batteryStatus: choiceProperty(strProperty({ label: 'Battery', readOnly: true }), { choices: batteryStatusChoices }),
 });
 
-export type EStim2bAttributeValues = {
-    mode: number;
-    channelALevel: number;
-    channelBLevel: number;
-    pulseFrequency?: number;
-    pulsePwm?: number;
-    channelsJoined: boolean;
-    highPowerMode: boolean;
-    batteryStatus: string;
-};
+type EStim2bSchemaValues = Static<ReturnType<typeof estim2bAttributesSchema>>;
+
+/** The pulse attributes only exist in the schema for some modes, see `getPulseConfigForMode`. */
+type EStim2bPulseAttribute = 'pulseFrequency' | 'pulsePwm';
+
+export type EStim2bAttributeValues = Omit<EStim2bSchemaValues, EStim2bPulseAttribute>
+    & Partial<Pick<EStim2bSchemaValues, EStim2bPulseAttribute>>;
+
+export type EStim2bBatteryStatus = EStim2bAttributeValues['batteryStatus'];
 
 export const getPulseConfigForMode = (mode: EStim2bMode): PulseConfig | undefined => {
     switch (mode) {

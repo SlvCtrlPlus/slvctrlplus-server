@@ -1,6 +1,12 @@
 import { Type } from '@sinclair/typebox';
 import type { Static } from '@sinclair/typebox';
-import { strProperty, boolProperty, floatProperty } from '../../attribute/attributeSchema.js';
+import { strProperty, boolProperty, floatProperty, choiceProperty } from '../../attribute/attributeSchema.js';
+
+const bpmTrendChoices = [
+    { value: 'up', label: 'Up' },
+    { value: 'down', label: 'Down' },
+    { value: 'stable', label: 'Stable' },
+] as const;
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type, @typescript-eslint/explicit-module-boundary-types
 const airoticAttributesSchema = () => Type.Object({
@@ -9,9 +15,11 @@ const airoticAttributesSchema = () => Type.Object({
     resetColors: boolProperty({ label: 'Reset Colors', writeOnly: true }),
     reboot: boolProperty({ label: 'Reboot bottle', writeOnly: true }),
     breathsPerMin: Type.Optional(floatProperty({ label: 'Breaths/min', readOnly: true, uom: 'breaths/min' })),
-    bpmTrend: Type.Optional(strProperty({ label: 'BPM Trend', readOnly: true })),
+    bpmTrend: Type.Optional(choiceProperty(strProperty({ label: 'BPM Trend', readOnly: true }), { choices: bpmTrendChoices })),
 }, { additionalProperties: false });
 
 export type AiroticAttributeValues = Static<ReturnType<typeof airoticAttributesSchema>>;
+
+export type BpmTrend = NonNullable<AiroticAttributeValues['bpmTrend']>;
 
 export default airoticAttributesSchema;

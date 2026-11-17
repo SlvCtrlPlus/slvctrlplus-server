@@ -48,7 +48,7 @@ describe('EStim2bDevice', () => {
             ...(pulseConfig?.pulsePwmLabel !== undefined ? { pulsePwm: 0 } : {}),
             channelsJoined: false,
             highPowerMode: false,
-            batteryStatus: '',
+            batteryStatus: 'critical',
         };
     }
 

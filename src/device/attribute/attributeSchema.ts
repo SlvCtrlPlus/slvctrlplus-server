@@ -1,5 +1,5 @@
 import { Type } from '@sinclair/typebox';
-import type { TInteger, TBoolean, TString, TNumber, Static } from '@sinclair/typebox';
+import type { TInteger, TBoolean, TString, TNumber, TUnsafe, Static } from '@sinclair/typebox';
 
 type CommonAttributeOptions = {
     label: string;
@@ -91,3 +91,14 @@ export const listProperty = <T extends ListableMemberSchema>(base: T, options: {
     ...base,
     oneOf: options.choices.map((choice): object => ({ 'const': choice.value, 'x-label': choice.label })),
 });
+
+/**
+ * Like `listProperty`, but for choices known at compile time: the attribute's type is the union of
+ * the choice values (e.g. `EStim2bMode` instead of `number`). The emitted JSON Schema is identical.
+ * Keep using `listProperty` for choices only known at runtime.
+ * @example
+ * choiceProperty(strProperty({ label: 'Trend' }), { choices: [{ value: 'up', label: 'Up' }, { value: 'down', label: 'Down' }] })
+ */
+export const choiceProperty = <T extends ListableMemberSchema, const V extends Static<T>>(base: T, options: {
+    choices: readonly { value: V, label: string }[];
+}): TUnsafe<V> => Type.Unsafe<V>(listProperty(base, { choices: [...options.choices] }));

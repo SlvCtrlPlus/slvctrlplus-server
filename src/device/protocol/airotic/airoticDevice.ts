@@ -13,7 +13,7 @@ import type BleUartDeviceTransport from '../../transport/bleDeviceTransport.js';
 import { HALF_FACTOR, MIN_AS_SECONDS, SECOND_AS_MILLISECONDS } from '../../../util/numbers.js';
 import { hasExactLength } from '../../../util/typeUtils.js';
 import { BYTE_MAX } from '../../../util/numbers.js';
-import type { AiroticAttributeValues } from './airoticAttributesSchema.js';
+import type { AiroticAttributeValues, BpmTrend } from './airoticAttributesSchema.js';
 import type JsonSchemaValidatorFactory from '../../../schemaValidation/JsonSchemaValidatorFactory.js';
 
 const BREATH_WINDOW_MS = 60_000;
@@ -24,8 +24,6 @@ const DEFAULT_REST_COLOR = `0,0,${BYTE_MAX}`;
 const DEFAULT_BREATH_IN_COLOR = `${BYTE_MAX},0,128`;
 const SLEEP_BETWEEN_COMMANDS_MS = 100;
 const COLOR_CHANNELS = 3;
-
-export type BpmTrend = 'up' | 'down' | 'stable';
 
 export type AiroticDeviceNotifications = {
     colorChange: {

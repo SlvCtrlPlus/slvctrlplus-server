@@ -10,9 +10,7 @@ import type EventEmitter from 'events';
 import type Logger from '../../../logging/Logger.js';
 import type JsonSchemaValidatorFactory from '../../../schemaValidation/JsonSchemaValidatorFactory.js';
 import { estim2bAttributesSchema, getPulseConfigForMode } from './estim2bAttributesSchema.js';
-import type { EStim2bAttributeValues } from './estim2bAttributesSchema.js';
-
-export type EStim2bBatteryStatus = 'mains' | 'full' | 'medium' | 'low' | 'critical';
+import type { EStim2bAttributeValues, EStim2bBatteryStatus } from './estim2bAttributesSchema.js';
 
 @Exclude()
 export default class EStim2bDevice extends PeripheralDevice<EStim2bProtocol, EStim2bAttributeValues>
