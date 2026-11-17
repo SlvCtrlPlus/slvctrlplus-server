@@ -1,6 +1,6 @@
 import { Type } from '@sinclair/typebox';
-import type { Static } from '@sinclair/typebox';
-import { intProperty, rangeProperty, choiceProperty, boolProperty, strProperty } from '../../attribute/attributeSchema.js';
+import type { Static, TInteger } from '@sinclair/typebox';
+import { intProperty, rangeProperty, choiceProperty, boolProperty, strProperty, readOnlyProperty } from '../../attribute/attributeSchema.js';
 import { EStim2bMode } from './estim2bProtocol.js';
 
 const CHANNEL_POWER_MIN = 0;
@@ -30,33 +30,49 @@ type PulseConfig = {
     pulsePwmLabel?: string;
 };
 
-// eslint-disable-next-line @typescript-eslint/explicit-function-return-type, @typescript-eslint/explicit-module-boundary-types -- inferred so Static<> carries the value type
-export const estim2bAttributesSchema = (pulse?: PulseConfig) => Type.Object({
+const pulseProperty = (label: string): TInteger => rangeProperty(intProperty({ label }), { min: PULSE_ATTR_MIN, max: PULSE_ATTR_MAX, incrementStep: 1 });
+
+const leadingProperties = {
     mode: choiceProperty(intProperty({ label: 'Mode' }), { choices: modeChoices }),
     channelALevel: rangeProperty(intProperty({ label: 'Channel A' }), { min: CHANNEL_POWER_MIN, max: CHANNEL_POWER_MAX, incrementStep: 1 }),
     channelBLevel: rangeProperty(intProperty({ label: 'Channel B' }), { min: CHANNEL_POWER_MIN, max: CHANNEL_POWER_MAX, incrementStep: 1 }),
-    ...(pulse !== undefined
-        ? {
-            pulseFrequency: rangeProperty(intProperty({ label: pulse.pulseFrequencyLabel }), { min: PULSE_ATTR_MIN, max: PULSE_ATTR_MAX, incrementStep: 1 }),
-            ...(pulse.pulsePwmLabel !== undefined
-                ? {
-                    pulsePwm: rangeProperty(intProperty({ label: pulse.pulsePwmLabel }), { min: PULSE_ATTR_MIN, max: PULSE_ATTR_MAX, incrementStep: 1 }),
-                }
-                : {}),
-        }
-        : {}),
-    channelsJoined: boolProperty({ label: 'Channels joined', readOnly: true }),
+};
+
+const trailingProperties = {
+    channelsJoined: readOnlyProperty(boolProperty({ label: 'Channels joined' })),
     highPowerMode: boolProperty({ label: 'High power mode' }),
-    batteryStatus: choiceProperty(strProperty({ label: 'Battery', readOnly: true }), { choices: batteryStatusChoices }),
-});
+    batteryStatus: readOnlyProperty(choiceProperty(strProperty({ label: 'Battery' }), { choices: batteryStatusChoices })),
+};
 
-type EStim2bSchemaValues = Static<ReturnType<typeof estim2bAttributesSchema>>;
+/** The pulse attributes only exist for some modes, see `getPulseConfigForMode`. */
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type, @typescript-eslint/explicit-module-boundary-types -- inferred so Static<> carries the value type
+export const estim2bAttributesSchema = (pulse?: PulseConfig) => {
+    if (pulse === undefined) {
+        return Type.Object({ ...leadingProperties, ...trailingProperties });
+    }
 
-/** The pulse attributes only exist in the schema for some modes, see `getPulseConfigForMode`. */
+    if (pulse.pulsePwmLabel === undefined) {
+        return Type.Object({
+            ...leadingProperties,
+            pulseFrequency: pulseProperty(pulse.pulseFrequencyLabel),
+            ...trailingProperties,
+        });
+    }
+
+    return Type.Object({
+        ...leadingProperties,
+        pulseFrequency: pulseProperty(pulse.pulseFrequencyLabel),
+        pulsePwm: pulseProperty(pulse.pulsePwmLabel),
+        ...trailingProperties,
+    });
+};
+
 type EStim2bPulseAttribute = 'pulseFrequency' | 'pulsePwm';
 
-export type EStim2bAttributeValues = Omit<EStim2bSchemaValues, EStim2bPulseAttribute>
-    & Partial<Pick<EStim2bSchemaValues, EStim2bPulseAttribute>>;
+type EStim2bValuesWithPulse = Extract<Static<ReturnType<typeof estim2bAttributesSchema>>, Record<EStim2bPulseAttribute, number>>;
+
+export type EStim2bAttributeValues = Omit<EStim2bValuesWithPulse, EStim2bPulseAttribute>
+    & Partial<Pick<EStim2bValuesWithPulse, EStim2bPulseAttribute>>;
 
 export type EStim2bBatteryStatus = EStim2bAttributeValues['batteryStatus'];
 

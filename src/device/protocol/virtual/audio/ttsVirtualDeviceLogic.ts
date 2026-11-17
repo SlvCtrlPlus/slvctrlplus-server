@@ -6,14 +6,14 @@ import type Logger from '../../../../logging/Logger.js';
 import type { TtsVirtualDeviceConfig } from './ttsVirtualDeviceConfig.js';
 import { Type } from '@sinclair/typebox';
 import type { Static } from '@sinclair/typebox';
-import { strProperty, boolProperty, intProperty } from '../../../attribute/attributeSchema.js';
+import { strProperty, boolProperty, intProperty, readOnlyProperty } from '../../../attribute/attributeSchema.js';
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 const ttsAttributesSchema = () => Type.Object({
     text: Type.Optional(strProperty({ label: 'Text', writeOnly: true })),
-    speaking: boolProperty({ label: 'Currently speaking', readOnly: true }),
+    speaking: readOnlyProperty(boolProperty({ label: 'Currently speaking' })),
     queuing: boolProperty({ label: 'Queuing enabled' }),
-    queueLength: intProperty({ label: 'Queue length', readOnly: true }),
+    queueLength: readOnlyProperty(intProperty({ label: 'Queue length' })),
 }, { additionalProperties: false });
 
 type TtsDeviceData = Static<ReturnType<typeof ttsAttributesSchema>>;
@@ -33,7 +33,7 @@ export default class TtsVirtualDeviceLogic extends VirtualDeviceLogic<
         this.logger = logger.child({ name: TtsVirtualDeviceLogic.name });
     }
 
-    public async refreshData(device: VirtualDevice<TtsVirtualDeviceLogic>): Promise<void> {
+    public override refreshData(device: VirtualDevice<TtsVirtualDeviceLogic>): void {
         const deviceData = device.getDeviceData();
         const text = deviceData.text;
         const queuing = deviceData.queuing;
@@ -44,8 +44,8 @@ export default class TtsVirtualDeviceLogic extends VirtualDeviceLogic<
                 this.ttsEntries = [];
             }
             this.ttsEntries.push(text);
-            await device.updateDeviceData({ queueLength: this.ttsEntries.length });
-            await device.updateDeviceData({ text: undefined });
+            device.setDeviceState({ queueLength: this.ttsEntries.length });
+            device.setDeviceState({ text: undefined });
         }
 
         if (0 === this.ttsEntries.length) {
@@ -58,13 +58,13 @@ export default class TtsVirtualDeviceLogic extends VirtualDeviceLogic<
             return; // already speaking, so don't do anything
         }
 
-        await device.updateDeviceData({ speaking: true });
+        device.setDeviceState({ speaking: true });
 
         const voice = this.config.voice;
         const textToSpeak = this.ttsEntries.shift();
 
         if (undefined === textToSpeak) {
-            await device.updateDeviceData({ queueLength: this.ttsEntries.length });
+            device.setDeviceState({ queueLength: this.ttsEntries.length });
             return;
         }
 
@@ -73,10 +73,13 @@ export default class TtsVirtualDeviceLogic extends VirtualDeviceLogic<
                 this.logger.error(`Could not speak text: ${err}`);
             }
 
-            device.updateDeviceData({ speaking: false })
-                .catch((e: unknown) => this.logger.error('Could not set attribute "speaking" to false', e));
+            try {
+                device.setDeviceState({ speaking: false });
+            } catch (e: unknown) {
+                this.logger.error('Could not set attribute "speaking" to false', e);
+            }
         });
-        await device.updateDeviceData({ queueLength: this.ttsEntries.length });
+        device.setDeviceState({ queueLength: this.ttsEntries.length });
     }
 
     public override configureDevice(): VirtualDeviceSetup<TtsDeviceData> {

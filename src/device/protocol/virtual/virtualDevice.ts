@@ -1,5 +1,5 @@
 import { Exclude, Expose } from 'class-transformer';
-import type { DeviceDataApplyError, DeviceDataUpdate, DeviceInfo, NoDeviceNotifications } from '../../device.js';
+import type { DeviceDataApplyError, DeviceDataPatch, DeviceDataUpdate, DeviceInfo, NoDeviceNotifications } from '../../device.js';
 import Device from '../../device.js';
 import DeviceState from '../../deviceState.js';
 import type { AnyVirtualDeviceLogic, ExtractDeviceData, ExtractConfig } from './virtualDeviceLogic.js';
@@ -48,6 +48,17 @@ export default class VirtualDevice<
 
     public override get getRefreshInterval(): number {
         return this.deviceLogic.refreshInterval;
+    }
+
+    /**
+     * Lets the device logic update its own state, including read-only attributes.
+     * Validated against the schema like client updates, but not passed to `applyDeviceData`.
+     * @throws DeviceDataValidationError if the resulting state does not match the schema.
+     */
+    public setDeviceState(update: DeviceDataPatch<ExtractDeviceData<TLogic>>): void {
+        this.validateCandidate({ ...this.data, ...update });
+        Object.assign(this.data, update);
+        this.updateLastRefresh();
     }
 
     // eslint-disable-next-line @typescript-eslint/require-await

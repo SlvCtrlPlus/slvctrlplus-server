@@ -1,22 +1,16 @@
 import { Type } from '@sinclair/typebox';
-import type { TInteger, TBoolean, TString, TNumber, TUnsafe, Static } from '@sinclair/typebox';
+import type { TInteger, TBoolean, TString, TNumber, TUnsafe, TReadonlyWithFlag, TSchema, Static } from '@sinclair/typebox';
 
 type CommonAttributeOptions = {
     label: string;
     group?: number;
-    readOnly?: boolean;
     writeOnly?: boolean;
 };
-
-const modifierKeywords = (options: CommonAttributeOptions): { readOnly?: true, writeOnly?: true } => ({
-    ...(options.readOnly === true ? { readOnly: true } : {}),
-    ...(options.writeOnly === true ? { writeOnly: true } : {}),
-});
 
 const commonKeywords = (options: CommonAttributeOptions): Record<string, unknown> => ({
     'x-label': options.label,
     ...(options.group !== undefined ? { 'x-group': options.group } : {}),
-    ...modifierKeywords(options),
+    ...(options.writeOnly === true ? { writeOnly: true } : {}),
 });
 
 /** A plain, unbounded integer attribute. */
@@ -102,3 +96,16 @@ export const listProperty = <T extends ListableMemberSchema>(base: T, options: {
 export const choiceProperty = <T extends ListableMemberSchema, const V extends Static<T>>(base: T, options: {
     choices: readonly { value: V, label: string }[];
 }): TUnsafe<V> => Type.Unsafe<V>(listProperty(base, { choices: [...options.choices] }));
+
+/**
+ * Marks a property as read-only: its value type becomes `readonly` (so it is excluded from
+ * `DeviceDataUpdate`) and `Device.updateDeviceData` rejects writes to it at runtime.
+ * @example
+ * readOnlyProperty(boolProperty({ label: 'Channels joined' }))
+ */
+export const readOnlyProperty = <T extends TSchema>(base: T): TReadonlyWithFlag<T, true> => {
+    const property = Type.Readonly(base);
+    property.readOnly = true;
+
+    return property;
+};

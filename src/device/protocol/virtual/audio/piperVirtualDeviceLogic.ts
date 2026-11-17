@@ -90,7 +90,7 @@ export default class PiperVirtualDeviceLogic extends VirtualDeviceLogic<
         if (!this.piperProcess.stdin.destroyed) {
             this.logger.debug(`Send to piper process: ${text}`);
             this.piperProcess.stdin.write(text + '\n');
-            await device.updateDeviceData({ text: undefined });
+            device.setDeviceState({ text: undefined });
         } else {
             this.logger.error('Piper process stdin is not writable.');
             this.stopPlayback();

@@ -8,6 +8,7 @@ import Logger from '../../../../../src/logging/Logger.js';
 import buttplugIoAttributesSchema from '../../../../../src/device/protocol/buttplugIo/buttplugIoAttributesSchema.js';
 import type { ButtplugIoDescriptor } from '../../../../../src/device/protocol/buttplugIo/buttplugIoAttributesSchema.js';
 import type { DeviceAttributeValues } from '../../../../../src/device/device.js';
+import DeviceDataValidationError from '../../../../../src/device/deviceDataValidationError.js';
 import type { TSchema } from '@sinclair/typebox';
 import type JsonSchemaValidatorFactory from '../../../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
 import type JsonSchemaValidator from '../../../../../src/schemaValidation/JsonSchemaValidator.js';
@@ -103,21 +104,19 @@ describe('ButtplugIoDevice', () => {
         expect(buttplugDeviceMock.scalar).toHaveBeenCalledWith({ ActuatorType: 'Rotate', Index: 1, Scalar: 1 });
     });
 
-    it('updates device data and calls buttplugClientDevice on setting int attribute', async () => {
+    it('rejects writes to read-only sensor attributes without calling buttplugClientDevice', async () => {
         const buttplugDeviceMock = mock<ButtplugClientDevice>();
         const descriptors: ButtplugIoDescriptor[] = [
-            { key: 'Oscillate-1', label: 'Oscillate', kind: 'int' },
+            { key: 'Pressure-1', label: 'Pressure', kind: 'int' },
         ];
-        const attrs: DeviceAttributeValues = { 'Oscillate-1': 5 };
+        const attrs: DeviceAttributeValues = { 'Pressure-1': 5 };
 
         const device = createDevice(buttplugDeviceMock, descriptors, attrs);
 
-        const newValue = 10;
-        await device.updateDeviceData({ 'Oscillate-1': newValue });
+        await expect(device.updateDeviceData({ 'Pressure-1': 10 })).rejects.toThrow(DeviceDataValidationError);
 
-        expect(device.getDeviceData()['Oscillate-1']).toStrictEqual(newValue);
-        expect(buttplugDeviceMock.scalar).toHaveBeenCalledTimes(1);
-        expect(buttplugDeviceMock.scalar).toHaveBeenCalledWith({ ActuatorType: 'Oscillate', Index: 1, Scalar: newValue });
+        expect(device.getDeviceData()['Pressure-1']).toStrictEqual(5);
+        expect(buttplugDeviceMock.scalar).not.toHaveBeenCalled();
     });
 
     it('updates sensor attribute values on refresh', async () => {

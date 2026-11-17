@@ -1,6 +1,6 @@
 import { Type } from '@sinclair/typebox';
 import type { TObject, TProperties } from '@sinclair/typebox';
-import { rangeProperty, boolProperty, intProperty } from '../../attribute/attributeSchema.js';
+import { rangeProperty, boolProperty, intProperty, readOnlyProperty } from '../../attribute/attributeSchema.js';
 
 export type ButtplugIoActuatorDescriptor = {
     key: string;
@@ -52,22 +52,20 @@ const buttplugIoAttributesSchema = (descriptors: ButtplugIoDescriptor[]): TObjec
                 });
                 break;
             case 'rangeInt':
-                properties[desc.key] = rangeProperty(intProperty({
+                properties[desc.key] = readOnlyProperty(rangeProperty(intProperty({
                     label: desc.label,
-                    readOnly: true,
                     default: 0,
                 }), {
                     min: desc.min,
                     max: desc.max,
                     incrementStep: 1,
-                });
+                }));
                 break;
             case 'int':
-                properties[desc.key] = intProperty({
+                properties[desc.key] = readOnlyProperty(intProperty({
                     label: desc.label,
-                    readOnly: true,
                     default: 0,
-                });
+                }));
                 break;
         }
     }

@@ -6,6 +6,7 @@ import type { DeviceId } from './deviceId.js';
 import type { JsonObject } from '../types.js';
 import type { DropFirst } from '../types.js';
 import type Logger from '../logging/Logger.js';
+import { TypeGuard } from '@sinclair/typebox';
 import type { TSchema } from '@sinclair/typebox';
 import type JsonSchemaValidatorFactory from '../schemaValidation/JsonSchemaValidatorFactory.js';
 import type JsonSchemaValidator from '../schemaValidation/JsonSchemaValidator.js';
@@ -15,14 +16,32 @@ import DeviceDataValidationError from './deviceDataValidationError.js';
 export type DeviceAttributeValues = Record<string, unknown>;
 export type DeviceDataSchema<T extends DeviceAttributeValues> = TSchema & { static: T };
 
+// Readonly modifiers don't affect assignability, so this uses the (only reliable) generic-function identity check.
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
+type IsReadonlyKey<T, K extends keyof T> = (<V>() => V extends Pick<T, K> ? true : false) extends (<V>() => V extends Readonly<Pick<T, K>> ? true : false)
+    ? true
+    : false;
+
+type WritableKeys<T> = { [K in keyof T]-?: IsReadonlyKey<T, K> extends true ? never : K }[keyof T];
+
+type Writable<T> = { -readonly [K in keyof T]: T[K] };
+
 /**
- * Recursive deep-partial type for attribute updates.
+ * Recursive deep-partial type for attribute updates sent by clients.
+ * Read-only attributes (see `readOnlyProperty`) are excluded.
  * Distributive over unions (handles discriminated union schemas).
  * Scalars and arrays pass through unchanged; only object keys become optional.
  */
 export type DeviceDataUpdate<A> = A extends unknown
     ? A extends Record<string, unknown>
-        ? { [K in keyof A]?: DeviceDataUpdate<A[K]> }
+        ? { [K in WritableKeys<A>]?: DeviceDataUpdate<A[K]> } & { [K in Exclude<keyof A, WritableKeys<A>>]?: never }
+        : A
+    : never;
+
+/** Like `DeviceDataUpdate`, but including read-only attributes. For updates a device makes to its own state. */
+export type DeviceDataPatch<A> = A extends unknown
+    ? A extends Record<string, unknown>
+        ? { -readonly [K in keyof A]?: DeviceDataPatch<A[K]> }
         : A
     : never;
 
@@ -121,7 +140,7 @@ export default abstract class Device<
 
     /** Flat key→value map of current attribute state. */
     @Expose({ name: 'attributes' })
-    protected data: TDeviceData;
+    protected data: Writable<TDeviceData>;
 
     @Expose()
     protected readonly config: TConfig;
@@ -220,29 +239,25 @@ export default abstract class Device<
     /**
      * Apply a partial attribute update (template method).
      *
-     * 1. Build a merged candidate via `buildCandidate` (overridable for transition-aware merges)
-     * 2. Validate the candidate against the current schema (ajv, x-keywords active)
-     * 3. If invalid → throw `DeviceDataValidationError` (zero device messages sent)
-     * 4. If valid → delegate to `applyDeviceData` for ordered side-effects
-     * 5. Return result envelope
-     * @throws DeviceDataValidationError if the merged candidate fails schema validation.
+     * 1. Reject writes to read-only attributes
+     * 2. Build a merged candidate via `buildCandidate` (overridable for transition-aware merges)
+     * 3. Validate the candidate against the current schema (ajv, x-keywords active)
+     * 4. If invalid → throw `DeviceDataValidationError` (zero device messages sent)
+     * 5. If valid → delegate to `applyDeviceData` for ordered side-effects
+     * 6. Return result envelope
+     * @throws DeviceDataValidationError if the update writes read-only attributes or the merged candidate fails schema validation.
      */
     public async updateDeviceData(update: DeviceDataUpdate<TDeviceData>): Promise<DeviceDataUpdateResult<TDeviceData>> {
-        const candidate = this.buildCandidate(update);
+        const readOnlyPaths = Device.findReadOnlyPaths(this.dataSchema, update, '');
 
-        if (!this.validator.validate(candidate)) {
-            const validationErrors = this.validator.getValidationErrors().map(
-                (err): DeviceDataApplyError => ({
-                    path: err.instancePath || '/',
-                    message: err.message ?? 'validation failed',
-                }),
-            );
-
+        if (readOnlyPaths.length > 0) {
             throw new DeviceDataValidationError(
-                `Attribute update failed validation: ${this.validator.getValidationErrors().map(e => e.message).join(', ')}`,
-                validationErrors,
+                `Attribute update failed validation: ${readOnlyPaths.join(', ')} ${readOnlyPaths.length > 1 ? 'are' : 'is'} read-only`,
+                readOnlyPaths.map((path): DeviceDataApplyError => ({ path, message: 'must not be written (read-only)' })),
             );
         }
+
+        this.validateCandidate(this.buildCandidate(update));
 
         const errors = await this.applyDeviceData(update);
 
@@ -298,6 +313,25 @@ export default abstract class Device<
         this.validator = this.validatorFactory.create(schema);
     }
 
+    /** @throws DeviceDataValidationError if the candidate does not match the current schema. */
+    protected validateCandidate(candidate: unknown): void {
+        if (this.validator.validate(candidate)) {
+            return;
+        }
+
+        const validationErrors = this.validator.getValidationErrors().map(
+            (err): DeviceDataApplyError => ({
+                path: err.instancePath || '/',
+                message: err.message ?? 'validation failed',
+            }),
+        );
+
+        throw new DeviceDataValidationError(
+            `Attribute update failed validation: ${this.validator.getValidationErrors().map(e => e.message).join(', ')}`,
+            validationErrors,
+        );
+    }
+
     protected updateLastRefresh(): void
     {
         this.lastRefresh = new Date();
@@ -319,6 +353,45 @@ export default abstract class Device<
             this.state = DeviceState.closed;
             this.emit(DeviceEvent.deviceDisconnected);
         }
+    }
+
+    /**
+     * Collects the JSON pointer paths of all keys in `update` that the schema marks `readOnly`.
+     * For union schemas a key counts as read-only if any branch declares it read-only.
+     */
+    private static findReadOnlyPaths(schema: TSchema, update: unknown, basePath: string): string[] {
+        if (typeof update !== 'object' || update === null || Array.isArray(update)) {
+            return [];
+        }
+
+        const branches = TypeGuard.IsUnion(schema) ? schema.anyOf : [schema];
+        const paths = new Set<string>();
+
+        for (const [key, value] of Object.entries(update)) {
+            if (value === undefined) {
+                continue;
+            }
+
+            const path = `${basePath}/${key}`;
+
+            for (const branch of branches) {
+                const property = TypeGuard.IsObject(branch) ? branch.properties[key] : undefined;
+
+                if (property === undefined) {
+                    continue;
+                }
+
+                if (property.readOnly === true) {
+                    paths.add(path);
+                } else {
+                    for (const nestedPath of Device.findReadOnlyPaths(property, value, path)) {
+                        paths.add(nestedPath);
+                    }
+                }
+            }
+        }
+
+        return [...paths];
     }
 
     /**

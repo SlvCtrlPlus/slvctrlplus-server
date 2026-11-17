@@ -1,7 +1,7 @@
 import { Type } from '@sinclair/typebox';
 import type { TProperties, TSchema } from '@sinclair/typebox';
 import type { DeviceAttributeValues } from '../../device.js';
-import { rangeProperty, listProperty, intProperty, floatProperty, boolProperty, strProperty } from '../../attribute/attributeSchema.js';
+import { rangeProperty, listProperty, intProperty, floatProperty, boolProperty, strProperty, readOnlyProperty } from '../../attribute/attributeSchema.js';
 import type {
     KeyValuePairs, Result,
     SlvCtrlProtocolMessage,
@@ -46,8 +46,6 @@ export default class SlvCtrlProtocolV1 extends SlvCtrlProtocol
 
     private static parseAttributeDefinition(name: string, definition: string): { property: TSchema, initialValue: unknown } | undefined {
         const re = /^(ro|rw|wo)\[(.+?)\]$/;
-        const reRange = /^(int|float)\((\d+)\.\.(\d+)\)$/;
-        const reList = /^(int|str)\(([^|()]+(\|[^|()]+)*)\)$/;
         const reResult = re.exec(definition);
 
         if (null === reResult || !hasExactLength(reResult, SlvCtrlProtocol.attributeSegmentCount)) {
@@ -55,7 +53,14 @@ export default class SlvCtrlProtocolV1 extends SlvCtrlProtocol
         }
 
         const [, modifierStr, value] = reResult;
-        const modifierKeywords = SlvCtrlProtocolV1.getModifierKeywords(modifierStr);
+        const parsed = SlvCtrlProtocolV1.parseAttributeType(name, value, SlvCtrlProtocolV1.getModifierKeywords(modifierStr));
+
+        return 'ro' === modifierStr ? { ...parsed, property: readOnlyProperty(parsed.property) } : parsed;
+    }
+
+    private static parseAttributeType(name: string, value: string, modifierKeywords: { writeOnly?: true }): { property: TSchema, initialValue: unknown } {
+        const reRange = /^(int|float)\((\d+)\.\.(\d+)\)$/;
+        const reList = /^(int|str)\(([^|()]+(\|[^|()]+)*)\)$/;
 
         let result: RegExpExecArray | null;
 
@@ -133,16 +138,12 @@ export default class SlvCtrlProtocolV1 extends SlvCtrlProtocol
         throw new Error(`Unknown attribute data type: ${value}`);
     }
 
-    private static getModifierKeywords(type: string): { readOnly?: true, writeOnly?: true } {
-        if ('ro' === type) {
-            return { readOnly: true };
-        }
-
+    private static getModifierKeywords(type: string): { writeOnly?: true } {
         if ('wo' === type) {
             return { writeOnly: true };
         }
 
-        if ('rw' === type) {
+        if ('ro' === type || 'rw' === type) {
             return {};
         }
 

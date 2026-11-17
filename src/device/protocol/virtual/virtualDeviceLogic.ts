@@ -34,7 +34,7 @@ export default abstract class VirtualDeviceLogic<
         // no-op
     }
 
-    public abstract refreshData(device: VirtualDevice<this>): Promise<void>;
+    public abstract refreshData(device: VirtualDevice<this>): Promise<void> | void;
 
     public abstract configureDevice(): VirtualDeviceSetup<TDeviceData>;
 
