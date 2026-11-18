@@ -1,16 +1,14 @@
 import { Type } from '@sinclair/typebox';
-import type { TInteger, TBoolean, TString, TNumber, TUnsafe, TReadonlyWithFlag, TSchema, Static } from '@sinclair/typebox';
+import type { TInteger, TBoolean, TString, TNumber, TUnsafe, TOptionalWithFlag, TReadonlyWithFlag, TSchema, Static } from '@sinclair/typebox';
 
 type CommonAttributeOptions = {
     label: string;
     group?: number;
-    writeOnly?: boolean;
 };
 
 const commonKeywords = (options: CommonAttributeOptions): Record<string, unknown> => ({
     'x-label': options.label,
     ...(options.group !== undefined ? { 'x-group': options.group } : {}),
-    ...(options.writeOnly === true ? { writeOnly: true } : {}),
 });
 
 /** A plain, unbounded integer attribute. */
@@ -106,6 +104,19 @@ export const choiceProperty = <T extends ListableMemberSchema, const V extends S
 export const readOnlyProperty = <T extends TSchema>(base: T): TReadonlyWithFlag<T, true> => {
     const property = Type.Readonly(base);
     property.readOnly = true;
+
+    return property;
+};
+
+/**
+ * Marks a property as write-only: clients can write it, but devices don't store it, so it's optional
+ * in the data. Attributes whose last written value is kept as state are read-write instead.
+ * @example
+ * writeOnlyProperty(boolProperty({ label: 'Reboot' }))
+ */
+export const writeOnlyProperty = <T extends TSchema>(base: T): TOptionalWithFlag<T, true> => {
+    const property = Type.Optional(base, true);
+    property.writeOnly = true;
 
     return property;
 };

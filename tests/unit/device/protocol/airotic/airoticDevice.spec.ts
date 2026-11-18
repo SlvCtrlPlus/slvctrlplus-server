@@ -39,8 +39,6 @@ describe('AiroticDevice', () => {
         return {
             restColor: '0,0,255',
             breathInColor: '255,0,128',
-            resetColors: false,
-            reboot: false,
         };
     }
 

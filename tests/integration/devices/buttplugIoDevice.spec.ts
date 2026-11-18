@@ -80,8 +80,8 @@ describe('Buttplug.io device lifecycle', () => {
             attributesSchema: {
                 type: 'object',
                 properties: {
-                    'Vibrate-0': { type: 'integer', writeOnly: true, minimum: 0, maximum: 20 },
-                    'Oscillate-1': { type: 'boolean', writeOnly: true },
+                    'Vibrate-0': { type: 'integer', minimum: 0, maximum: 20 },
+                    'Oscillate-1': { type: 'boolean' },
                     'Pressure-0': { type: 'integer', readOnly: true, minimum: 0, maximum: 100 },
                 },
             },

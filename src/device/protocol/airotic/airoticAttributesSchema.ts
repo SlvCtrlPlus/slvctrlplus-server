@@ -1,6 +1,6 @@
 import { Type } from '@sinclair/typebox';
 import type { Static } from '@sinclair/typebox';
-import { strProperty, boolProperty, floatProperty, choiceProperty, readOnlyProperty } from '../../attribute/attributeSchema.js';
+import { strProperty, boolProperty, floatProperty, choiceProperty, readOnlyProperty, writeOnlyProperty } from '../../attribute/attributeSchema.js';
 
 const bpmTrendChoices = [
     { value: 'up', label: 'Up' },
@@ -12,8 +12,8 @@ const bpmTrendChoices = [
 const airoticAttributesSchema = () => Type.Object({
     restColor: strProperty({ label: 'Rest Color' }),
     breathInColor: strProperty({ label: 'Breath In Color' }),
-    resetColors: boolProperty({ label: 'Reset Colors', writeOnly: true }),
-    reboot: boolProperty({ label: 'Reboot bottle', writeOnly: true }),
+    resetColors: writeOnlyProperty(boolProperty({ label: 'Reset Colors' })),
+    reboot: writeOnlyProperty(boolProperty({ label: 'Reboot bottle' })),
     breathsPerMin: Type.Optional(readOnlyProperty(floatProperty({ label: 'Breaths/min', uom: 'breaths/min' }))),
     bpmTrend: Type.Optional(readOnlyProperty(choiceProperty(strProperty({ label: 'BPM Trend' }), { choices: bpmTrendChoices }))),
 }, { additionalProperties: false });

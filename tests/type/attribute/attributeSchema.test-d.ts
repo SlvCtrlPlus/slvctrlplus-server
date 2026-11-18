@@ -10,6 +10,7 @@ import {
     rangeProperty,
     readOnlyProperty,
     strProperty,
+    writeOnlyProperty,
 } from '../../../src/device/attribute/attributeSchema.js';
 import type { DeviceDataUpdate } from '../../../src/device/device.js';
 
@@ -42,3 +43,10 @@ const schema = Type.Object({
 expectTypeOf<Static<typeof schema>>().toEqualTypeOf<{ level: number; readonly battery: number }>();
 expectTypeOf<{ level: number }>().toExtend<DeviceDataUpdate<typeof schema>>();
 expectTypeOf<{ battery: number }>().not.toExtend<DeviceDataUpdate<typeof schema>>();
+
+// --- writeOnlyProperty makes the attribute optional in data, but keeps it writable ---
+const actionSchema = Type.Object({
+    reboot: writeOnlyProperty(boolProperty({ label: 'Reboot' })),
+});
+expectTypeOf<Static<typeof actionSchema>>().toEqualTypeOf<{ reboot?: boolean }>();
+expectTypeOf<{ reboot: true }>().toExtend<DeviceDataUpdate<typeof actionSchema>>();

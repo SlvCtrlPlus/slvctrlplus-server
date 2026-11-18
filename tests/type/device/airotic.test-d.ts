@@ -6,7 +6,7 @@ declare const device: AiroticDevice;
 
 // --- Attribute values ---
 expectTypeOf<AiroticAttributeValues['restColor']>().toEqualTypeOf<string>();
-expectTypeOf<AiroticAttributeValues['resetColors']>().toEqualTypeOf<boolean>();
+expectTypeOf<AiroticAttributeValues['resetColors']>().toEqualTypeOf<boolean | undefined>();
 expectTypeOf<AiroticAttributeValues['breathsPerMin']>().toEqualTypeOf<number | undefined>();
 expectTypeOf<AiroticAttributeValues['bpmTrend']>().toEqualTypeOf<'up' | 'down' | 'stable' | undefined>();
 

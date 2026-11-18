@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { Type } from '@sinclair/typebox';
 import GenericSlvCtrlPlusDevice from '../../../../../src/device/protocol/slvCtrlPlus/genericSlvCtrlPlusDevice.js';
-import { boolProperty, strProperty } from '../../../../../src/device/attribute/attributeSchema.js';
+import { boolProperty, strProperty, writeOnlyProperty } from '../../../../../src/device/attribute/attributeSchema.js';
 import SlvCtrlProtocol from '../../../../../src/device/protocol/slvCtrlPlus/slvCtrlProtocol.js';
 import DeviceBidirectionalTransport from '../../../../../src/device/transport/deviceBidirectionalTransport.js';
 import { matchStrictlyEqual } from '../../../helper/matchers.js';
@@ -117,6 +117,43 @@ describe('GenericSlvCtrlPlusDevice', () => {
         expect(result.errors).toHaveLength(0);
         const data = device.getDeviceData();
         expect(data[name]).toStrictEqual(valueToSet === false ? false : protocolValue);
+    });
+
+    it('sends write-only attribute without storing it in the device data', async () => {
+        // Arrange
+        const mockProtocol = mock<SlvCtrlProtocol>();
+        const mockTransport = mock<DeviceBidirectionalTransport>();
+
+        const command = { command: 'set', args: ['fire', true] };
+        const rawProtocolCommand = 'set fire 1';
+        const rawProtocolResponse = 'set fire 1;;status:ok';
+
+        mockProtocol.encode
+            .calledWith(matchStrictlyEqual(command))
+            .mockReturnValue(Buffer.from(rawProtocolCommand));
+        mockTransport.sendAndAwaitReceive
+            .calledWith(matchStrictlyEqual(Buffer.from(rawProtocolCommand)))
+            .mockResolvedValue(Buffer.from(rawProtocolResponse));
+        mockProtocol.decode
+            .calledWith(matchStrictlyEqual(Buffer.from(rawProtocolResponse)))
+            .mockReturnValue({
+                message: {
+                    command: rawProtocolCommand,
+                    data: { value: '1' },
+                    result: { status: 'ok' },
+                },
+            });
+
+        const deviceSchema = Type.Object({ fire: writeOnlyProperty(boolProperty({ label: 'Fire' })) });
+        const device = createDevice(deviceSchema, {}, mockProtocol, mockTransport);
+
+        // Act
+        const result = await device.updateDeviceData({ fire: true });
+
+        // Assert
+        expect(result.errors).toHaveLength(0);
+        expect(mockTransport.sendAndAwaitReceive).toHaveBeenCalled();
+        expect(device.getDeviceData()).not.toHaveProperty('fire');
     });
 
     it('fails to set attribute: device reports the command as failed', async () => {

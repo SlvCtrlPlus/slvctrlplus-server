@@ -89,8 +89,6 @@ export default class AiroticDeviceFactory
         return {
             restColor: advertisedColors?.restColor ?? `0,0,${BYTE_MAX}`,
             breathInColor: advertisedColors?.breathInColor ?? `${BYTE_MAX},0,128`,
-            resetColors: false,
-            reboot: false,
         };
     }
 

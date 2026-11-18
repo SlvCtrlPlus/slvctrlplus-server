@@ -48,7 +48,6 @@ const buttplugIoAttributesSchema = (descriptors: ButtplugIoDescriptor[]): Buttpl
             case 'range':
                 properties[desc.key] = rangeProperty(intProperty({
                     label: desc.label,
-                    writeOnly: true,
                     default: 0,
                 }), {
                     min: desc.min,
@@ -59,7 +58,6 @@ const buttplugIoAttributesSchema = (descriptors: ButtplugIoDescriptor[]): Buttpl
             case 'bool':
                 properties[desc.key] = boolProperty({
                     label: desc.label,
-                    writeOnly: true,
                     default: false,
                 });
                 break;

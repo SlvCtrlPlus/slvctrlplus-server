@@ -14,7 +14,7 @@ import type { Static } from '@sinclair/typebox';
 import { Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import { BITS_PER_BYTE } from '../../../../util/numbers.js';
-import { strProperty, boolProperty } from '../../../attribute/attributeSchema.js';
+import { strProperty, boolProperty, writeOnlyProperty } from '../../../attribute/attributeSchema.js';
 
 const PiperModelMetadataSchema = Type.Object({
     num_speakers: Type.Optional(Type.Number()),
@@ -28,7 +28,7 @@ type PiperModelMetadata = Static<typeof PiperModelMetadataSchema>;
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 const piperAttributesSchema = () => Type.Object({
-    text: Type.Optional(strProperty({ label: 'Text', writeOnly: true })),
+    text: writeOnlyProperty(strProperty({ label: 'Text' })),
     queuing: boolProperty({ label: 'Queuing enabled' }),
 }, { additionalProperties: false });
 

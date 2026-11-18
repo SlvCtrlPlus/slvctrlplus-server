@@ -5,11 +5,11 @@ import type VirtualDevice from '../virtualDevice.js';
 import type Logger from '../../../../logging/Logger.js';
 import type { TtsVirtualDeviceConfig } from './ttsVirtualDeviceConfig.js';
 import { Type } from '@sinclair/typebox';
-import { strProperty, boolProperty, intProperty, readOnlyProperty } from '../../../attribute/attributeSchema.js';
+import { strProperty, boolProperty, intProperty, readOnlyProperty, writeOnlyProperty } from '../../../attribute/attributeSchema.js';
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 const ttsAttributesSchema = () => Type.Object({
-    text: Type.Optional(strProperty({ label: 'Text', writeOnly: true })),
+    text: writeOnlyProperty(strProperty({ label: 'Text' })),
     speaking: readOnlyProperty(boolProperty({ label: 'Currently speaking' })),
     queuing: boolProperty({ label: 'Queuing enabled' }),
     queueLength: readOnlyProperty(intProperty({ label: 'Queue length' })),

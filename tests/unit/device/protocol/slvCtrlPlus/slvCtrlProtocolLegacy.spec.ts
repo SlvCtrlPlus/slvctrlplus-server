@@ -106,7 +106,7 @@ describe('slvCtrlProtocolLegacy', () => {
         // levelC: wo[str]
         expect(props['levelC']?.[Kind]).toBe('String');
         expect(props['levelC']?.writeOnly).toBe(true);
-        expect(result.data.levelC).toBeUndefined();
+        expect(result.data).not.toHaveProperty('levelC');
 
         // levelD: rw[float]
         expect(props['levelD']?.[Kind]).toBe('Number');

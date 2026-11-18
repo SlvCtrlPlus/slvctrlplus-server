@@ -77,7 +77,8 @@ export default class GenericSlvCtrlPlusDevice extends SlvCtrlPlusDevice
                     args: [key, typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : JSON.stringify(value)],
                 });
 
-                if ('value' in response.data) {
+                // Write-only attributes are not part of the device data
+                if ('value' in response.data && true !== this.dataSchema.properties[key]?.writeOnly) {
                     this.data[key] = this.parseResponseValue(key, response.data.value);
                 }
             } catch (e: unknown) {
