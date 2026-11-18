@@ -75,7 +75,8 @@ export default class SlvCtrlProtocolLegacy extends SlvCtrlProtocol
                 continue;
             }
 
-            properties[attrName] = parsed.property;
+            // Optional: values are unknown until the device reports them (write-only ones never are)
+            properties[attrName] = Type.Optional(parsed.property);
             data[attrName] = parsed.initialValue;
         }
 

@@ -1,5 +1,8 @@
 import {describe, it, expect} from "vitest";
 import SlvCtrlProtocolLegacy from "../../../../../src/device/protocol/slvCtrlPlus/slvCtrlProtocolLegacy.js";
+import { Ajv2020 } from 'ajv/dist/2020.js';
+import JsonSchemaValidatorFactory from '../../../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
+import { registerAttributeSchemaKeywords } from '../../../../../src/device/attribute/attributeSchemaKeywords.js';
 import { Kind, TypeGuard } from '@sinclair/typebox';
 import { expectToBeErrorDecodeResult, expectToBeSuccessfulDecodeResult } from '../../../helper/protocol.js';
 import { SlvCtrlProtocolCommand, SlvCtrlProtocolResponse } from '../../../../../src/device/protocol/slvCtrlPlus/slvCtrlProtocol.js';
@@ -270,5 +273,14 @@ describe('slvCtrlProtocolLegacy', () => {
 
             expect(protocol.isResponseMatchingMessage(response, message)).toBe(false);
         });
+    });
+
+    it('accepts updates while attributes have no value yet (e.g. write-only ones)', () => {
+        const ajv = new Ajv2020({ allErrors: true, strict: true });
+        registerAttributeSchemaKeywords(ajv);
+        const { schema, data } = new SlvCtrlProtocolLegacy().getAttributes({ level: 'rw[0-100]', fire: 'wo[bool]' });
+        const validator = new JsonSchemaValidatorFactory(ajv).create(schema);
+
+        expect(validator.validate({ ...data, level: 20 })).toBe(true);
     });
 });

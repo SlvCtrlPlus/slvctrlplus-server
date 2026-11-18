@@ -1,6 +1,9 @@
 import {describe, it, expect} from "vitest";
 import { Kind, TypeGuard } from '@sinclair/typebox';
 import SlvCtrlProtocolV1 from '../../../../../src/device/protocol/slvCtrlPlus/slvCtrlProtocolV1.js';
+import { Ajv2020 } from 'ajv/dist/2020.js';
+import JsonSchemaValidatorFactory from '../../../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
+import { registerAttributeSchemaKeywords } from '../../../../../src/device/attribute/attributeSchemaKeywords.js';
 import { expectToBeErrorDecodeResult, expectToBeSuccessfulDecodeResult } from '../../../helper/protocol.js';
 import { SlvCtrlProtocolCommand } from '../../../../../src/device/protocol/slvCtrlPlus/slvCtrlProtocol.js';
 
@@ -281,6 +284,15 @@ describe('slvCtrlProtocolV1', () => {
 
             expect(() => protocol.getAttributes({ myAttr: 'rw[unknownType]' }))
                 .toThrow('Unknown attribute data type: unknownType');
+        });
+
+        it('accepts updates while attributes have no value yet (e.g. write-only ones)', () => {
+            const ajv = new Ajv2020({ allErrors: true, strict: true });
+            registerAttributeSchemaKeywords(ajv);
+            const { schema, data } = new SlvCtrlProtocolV1().getAttributes({ level: 'rw[int(0..100)]', fire: 'wo[bool]' });
+            const validator = new JsonSchemaValidatorFactory(ajv).create(schema);
+
+            expect(validator.validate({ ...data, level: 20 })).toBe(true);
         });
     });
 });
