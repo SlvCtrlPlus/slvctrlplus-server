@@ -1,7 +1,7 @@
 import VirtualDeviceLogic from '../virtualDeviceLogic.js';
 import type { VirtualDeviceSetup } from '../virtualDeviceLogic.js';
-import type VirtualDevice from '../virtualDevice.js';
 import type { RandomGeneratorVirtualDeviceConfig } from './randomGeneratorVirtualDeviceConfig.js';
+import type { Static } from '@sinclair/typebox';
 import { Type } from '@sinclair/typebox';
 import { intProperty, readOnlyProperty } from '../../../attribute/attributeSchema.js';
 
@@ -11,6 +11,7 @@ const randomGeneratorAttributesSchema = () => Type.Object({
 }, { additionalProperties: false });
 
 type RandomGeneratorAttributesSchema = ReturnType<typeof randomGeneratorAttributesSchema>;
+type RandomGeneratorAttributeValues = Static<RandomGeneratorAttributesSchema>;
 
 export default class RandomGeneratorVirtualDeviceLogic extends VirtualDeviceLogic<
     RandomGeneratorAttributesSchema,
@@ -32,15 +33,15 @@ export default class RandomGeneratorVirtualDeviceLogic extends VirtualDeviceLogi
         return RandomGeneratorVirtualDeviceLogic.REFRESH_INTERVAL_MS;
     }
 
-    public refreshData(device: VirtualDevice<RandomGeneratorVirtualDeviceLogic>): void {
-        const currentNumber = device.getDeviceData().value;
+    public override async refresh(data: RandomGeneratorAttributeValues): Promise<RandomGeneratorAttributeValues> {
+        const currentNumber = data.value;
         let newNumber: number;
 
         do {
             newNumber = Math.floor(Math.random() * (this.config.max - this.config.min + 1)) + this.config.min;
         } while (newNumber === currentNumber);
 
-        device.setDeviceState({ value: newNumber });
+        return Promise.resolve({ value: newNumber });
     }
 
     public override configureDevice(): VirtualDeviceSetup<RandomGeneratorAttributesSchema> {

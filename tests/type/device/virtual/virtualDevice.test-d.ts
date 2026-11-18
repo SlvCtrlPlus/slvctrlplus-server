@@ -38,10 +38,9 @@ void tts.updateDeviceData({ foo: 1 });
 // @ts-expect-error wrong value type
 void tts.updateDeviceData({ queuing: 'yes' });
 
-// the logic may write read-only attributes of its own device
-tts.setDeviceState({ speaking: true, queueLength: 2 });
-// @ts-expect-error wrong value type
-tts.setDeviceState({ speaking: 1 });
+// data is only replaced by the device itself, not via its public API
+// @ts-expect-error setDeviceData is private
+tts.setDeviceData({ speaking: true });
 
 declare const randomGenerator: VirtualDevice<RandomGeneratorVirtualDeviceLogic>;
 

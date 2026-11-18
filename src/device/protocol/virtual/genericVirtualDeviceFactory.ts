@@ -61,43 +61,40 @@ export default class GenericVirtualDeviceFactory implements VirtualDeviceFactory
     }
 
     public async create(knownDevice: KnownDevice, provider: string): Promise<AnyVirtualDevice> {
-        return new Promise<AnyVirtualDevice>(resolve => {
-            const factoryName = `${GenericVirtualDeviceFactory.capitalizeFirstLetter(knownDevice.type)}VirtualDeviceLogic`;
-            const factory = this.logicFactories.get(factoryName);
+        const factoryName = `${GenericVirtualDeviceFactory.capitalizeFirstLetter(knownDevice.type)}VirtualDeviceLogic`;
+        const factory = this.logicFactories.get(factoryName);
 
-            if (undefined === factory) {
-                throw new Error(`Could not find a factory for virtual device logic '${factoryName}'`);
-            }
+        if (undefined === factory) {
+            throw new Error(`Could not find a factory for virtual device logic '${factoryName}'`);
+        }
 
-            const jsonSchemaValidator = this.jsonSchemaValidatorFactory.create(factory.deviceConfigSchema);
-            const isConfigValid = jsonSchemaValidator.validate(knownDevice.config);
+        const jsonSchemaValidator = this.jsonSchemaValidatorFactory.create(factory.deviceConfigSchema);
+        const isConfigValid = jsonSchemaValidator.validate(knownDevice.config);
 
-            if (!isConfigValid) {
-                const validationErrors = jsonSchemaValidator.getValidationErrors();
-                throw new Error(`Config for device is not valid: ${JSON.stringify(validationErrors, null, JSON_INDENTION_SPACES)}`);
-            }
+        if (!isConfigValid) {
+            const validationErrors = jsonSchemaValidator.getValidationErrors();
+            throw new Error(`Config for device is not valid: ${JSON.stringify(validationErrors, null, JSON_INDENTION_SPACES)}`);
+        }
 
-            const deviceLogic = factory.deviceLogicFactory.create(knownDevice.config);
+        const deviceLogic = factory.deviceLogicFactory.create(knownDevice.config);
+        await deviceLogic.open();
 
-            const device = new VirtualDevice(
-                {
-                    deviceId: knownDevice.id,
-                    deviceName: knownDevice.name,
-                    provider: provider,
-                    connectedSince: this.dateFactory.now(),
-                    controllable: false,
-                },
-                '1.0.0',
-                knownDevice.type,
-                knownDevice.config,
-                deviceLogic,
-                this.jsonSchemaValidatorFactory,
-                this.eventEmitterFactory.create(),
-                this.logger,
-            );
-
-            resolve(device);
-        });
+        return new VirtualDevice(
+            {
+                deviceId: knownDevice.id,
+                deviceName: knownDevice.name,
+                provider: provider,
+                connectedSince: this.dateFactory.now(),
+                controllable: false,
+            },
+            '1.0.0',
+            knownDevice.type,
+            knownDevice.config,
+            deviceLogic,
+            this.jsonSchemaValidatorFactory,
+            this.eventEmitterFactory.create(),
+            this.logger,
+        );
     }
 
     private static capitalizeFirstLetter(str: string): string {

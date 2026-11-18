@@ -18,11 +18,6 @@ export default class DisplayVirtualDeviceLogic extends VirtualDeviceLogic<Displa
         super(config);
     }
 
-    public override async refreshData(): Promise<void> {
-        // no-op, because it doesn't read anything from anywhere
-        return Promise.resolve();
-    }
-
     public override get refreshInterval(): number {
         return DisplayVirtualDeviceLogic.REFRESH_INTERVAL_MS;
     }

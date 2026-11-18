@@ -2,14 +2,13 @@ import type { ChildProcessByStdio } from 'node:child_process';
 import Speaker from 'speaker';
 import fs from 'fs';
 import type { Readable, Writable } from 'stream';
-import type VirtualDevice from '../virtualDevice.js';
 import type Logger from '../../../../logging/Logger.js';
 import { spawnProcess } from '../../../../util/process.js';
-import DeviceState from '../../../deviceState.js';
 import type { PiperVirtualDeviceConfig } from './piperVirtualDeviceConfig.js';
 import DevNullStream from '../../../../util/devNullStream.js';
 import VirtualDeviceLogic from '../virtualDeviceLogic.js';
 import type { VirtualDeviceSetup } from '../virtualDeviceLogic.js';
+import type { DeviceDataUpdate } from '../../../device.js';
 import type { Static } from '@sinclair/typebox';
 import { Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
@@ -33,14 +32,13 @@ const piperAttributesSchema = () => Type.Object({
 }, { additionalProperties: false });
 
 type PiperAttributesSchema = ReturnType<typeof piperAttributesSchema>;
+type PiperAttributeValues = Static<PiperAttributesSchema>;
 
 export default class PiperVirtualDeviceLogic extends VirtualDeviceLogic<
     PiperAttributesSchema,
     PiperVirtualDeviceConfig
 > {
     private static readonly stdoutDrainIdleTimeoutMs = 500;
-
-    public readonly refreshInterval = 175;
 
     private readonly logger: Logger;
 
@@ -49,53 +47,43 @@ export default class PiperVirtualDeviceLogic extends VirtualDeviceLogic<
     private speakerOptions: Speaker.Options = {};
     private speakerCoolDown = false;
 
+    /** Texts waiting to be sent to piper (only the latest one unless queuing is enabled). */
+    private pendingTexts: string[] = [];
+
     public constructor(config: PiperVirtualDeviceConfig, logger: Logger) {
         super(config);
         this.logger = logger.child({ name: PiperVirtualDeviceLogic.name });
     }
 
-    public async refreshData(
-        device: VirtualDevice<PiperVirtualDeviceLogic>,
-    ): Promise<void> {
-        if (device.getState === DeviceState.error) {
-            return;
+    public override async open(): Promise<void> {
+        await this.startPiper();
+    }
+
+    public override async applyDeviceData(
+        data: PiperAttributeValues,
+        update: DeviceDataUpdate<PiperAttributesSchema>,
+    ): Promise<PiperAttributeValues> {
+        // text is write-only: it's queued, not part of the device data
+        const { text, ...settings } = update;
+        const newData = { ...data, ...settings };
+
+        if (undefined === text) {
+            return newData;
         }
 
+        // piper may have stopped since the device was opened
         await this.startPiper();
 
-        if (undefined === this.piperProcess) {
-            return;
+        const { queuing } = newData;
+        this.pendingTexts = queuing ? [...this.pendingTexts, text] : [text];
+
+        // If queuing is disabled, we must destroy speaker to end output and wait until the
+        // stdout of piper process is drained (see stopPlayback() for details) before sending
+        if (queuing || !this.stopPlayback(() => this.sendPendingTexts())) {
+            this.sendPendingTexts();
         }
 
-        const deviceData = device.getDeviceData();
-        const text = deviceData.text;
-
-        if (undefined === text || this.speakerCoolDown) {
-            // Nothing to do if there's no new text
-            return;
-        }
-
-        const queuing = deviceData.queuing;
-
-        // If queuing is disabled, we must destroy speaker to end output
-        // and return because we need to wait until the stdout of piper
-        // process is drained (see stopPlayback() for details)
-        if (!queuing && this.stopPlayback()) {
-            return;
-        }
-
-        /* Start playback if needed */
-        this.startPlayback();
-
-        if (!this.piperProcess.stdin.destroyed) {
-            this.logger.debug(`Send to piper process: ${text}`);
-            this.piperProcess.stdin.write(text + '\n');
-            device.setDeviceState({ text: undefined });
-        } else {
-            this.logger.error('Piper process stdin is not writable.');
-            this.stopPlayback();
-            this.piperProcess = undefined;
-        }
+        return newData;
     }
 
     public override configureDevice(): VirtualDeviceSetup<PiperAttributesSchema> {
@@ -107,7 +95,7 @@ export default class PiperVirtualDeviceLogic extends VirtualDeviceLogic<
         };
     }
 
-    public override async destroy(): Promise<void> {
+    public override async close(): Promise<void> {
         this.stopPlayback();
 
         if (this.piperProcess !== undefined) {
@@ -117,6 +105,28 @@ export default class PiperVirtualDeviceLogic extends VirtualDeviceLogic<
         }
 
         return Promise.resolve();
+    }
+
+    private sendPendingTexts(): void {
+        if (undefined === this.piperProcess || this.speakerCoolDown || 0 === this.pendingTexts.length) {
+            return;
+        }
+
+        this.startPlayback();
+
+        if (this.piperProcess.stdin.destroyed) {
+            this.logger.error('Piper process stdin is not writable.');
+            this.stopPlayback();
+            this.piperProcess = undefined;
+            return;
+        }
+
+        for (const text of this.pendingTexts) {
+            this.logger.debug(`Send to piper process: ${text}`);
+            this.piperProcess.stdin.write(text + '\n');
+        }
+
+        this.pendingTexts = [];
     }
 
     private async startPiper(): Promise<void> {
@@ -231,7 +241,8 @@ export default class PiperVirtualDeviceLogic extends VirtualDeviceLogic<
         this.piperProcess.stdout.pipe(this.speaker);
     }
 
-    private stopPlayback(): boolean {
+    /** @param onDrained called once piper's remaining output has been drained after stopping */
+    private stopPlayback(onDrained?: () => void): boolean {
         if (undefined === this.piperProcess || undefined === this.speaker) {
             return false;
         }
@@ -241,6 +252,7 @@ export default class PiperVirtualDeviceLogic extends VirtualDeviceLogic<
         devNull.on('idle', () => {
             this.speakerCoolDown = false;
             this.piperProcess?.stdout.unpipe();
+            onDrained?.();
         });
         this.piperProcess.stdout.pipe(devNull);
         this.speaker.end();

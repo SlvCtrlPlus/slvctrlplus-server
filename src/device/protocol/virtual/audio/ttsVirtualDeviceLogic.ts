@@ -1,9 +1,10 @@
 import VirtualDeviceLogic from '../virtualDeviceLogic.js';
 import type { VirtualDeviceSetup } from '../virtualDeviceLogic.js';
+import type { DeviceDataUpdate } from '../../../device.js';
 import say from 'say';
-import type VirtualDevice from '../virtualDevice.js';
 import type Logger from '../../../../logging/Logger.js';
 import type { TtsVirtualDeviceConfig } from './ttsVirtualDeviceConfig.js';
+import type { Static } from '@sinclair/typebox';
 import { Type } from '@sinclair/typebox';
 import { strProperty, boolProperty, intProperty, readOnlyProperty, writeOnlyProperty } from '../../../attribute/attributeSchema.js';
 
@@ -16,14 +17,20 @@ const ttsAttributesSchema = () => Type.Object({
 }, { additionalProperties: false });
 
 type TtsAttributesSchema = ReturnType<typeof ttsAttributesSchema>;
+type TtsAttributeValues = Static<TtsAttributesSchema>;
 
 export default class TtsVirtualDeviceLogic extends VirtualDeviceLogic<
     TtsAttributesSchema,
     TtsVirtualDeviceConfig
 > {
-    public readonly refreshInterval = 175;
+    private static readonly REFRESH_INTERVAL_MS = 175;
 
     private ttsEntries: string[] = [];
+
+    /** Identifies the text being spoken, so the callback of a stopped text is ignored. */
+    private currentSpeech: number | undefined;
+
+    private speechCounter = 0;
 
     private readonly logger: Logger;
 
@@ -32,53 +39,34 @@ export default class TtsVirtualDeviceLogic extends VirtualDeviceLogic<
         this.logger = logger.child({ name: TtsVirtualDeviceLogic.name });
     }
 
-    public override refreshData(device: VirtualDevice<TtsVirtualDeviceLogic>): void {
-        const deviceData = device.getDeviceData();
-        const text = deviceData.text;
-        const queuing = deviceData.queuing;
-        const speaking = deviceData.speaking;
+    /** Speech progress is only reported to clients with the refresh event. */
+    public override get refreshInterval(): number {
+        return TtsVirtualDeviceLogic.REFRESH_INTERVAL_MS;
+    }
+
+    public override async applyDeviceData(
+        data: TtsAttributeValues,
+        update: DeviceDataUpdate<TtsAttributesSchema>,
+    ): Promise<TtsAttributeValues> {
+        // text is write-only: it's queued, not part of the device data
+        const { text, ...settings } = update;
+        const newData = { ...data, ...settings };
 
         if (undefined !== text) {
-            if (!queuing) {
+            if (!newData.queuing) {
                 this.ttsEntries = [];
+                this.stopSpeaking();
             }
+
             this.ttsEntries.push(text);
-            device.setDeviceState({ queueLength: this.ttsEntries.length });
-            device.setDeviceState({ text: undefined });
+            this.speakNext();
         }
 
-        if (0 === this.ttsEntries.length) {
-            return;
-        }
+        return this.refresh(newData);
+    }
 
-        if (!queuing) {
-            say.stop();
-        } else if (speaking) {
-            return; // already speaking, so don't do anything
-        }
-
-        device.setDeviceState({ speaking: true });
-
-        const voice = this.config.voice;
-        const textToSpeak = this.ttsEntries.shift();
-
-        if (undefined === textToSpeak) {
-            device.setDeviceState({ queueLength: this.ttsEntries.length });
-            return;
-        }
-
-        say.speak(textToSpeak, voice, 1, (err: string) => {
-            if (err) {
-                this.logger.error(`Could not speak text: ${err}`);
-            }
-
-            try {
-                device.setDeviceState({ speaking: false });
-            } catch (e: unknown) {
-                this.logger.error('Could not set attribute "speaking" to false', e);
-            }
-        });
-        device.setDeviceState({ queueLength: this.ttsEntries.length });
+    public override async refresh(data: TtsAttributeValues): Promise<TtsAttributeValues> {
+        return Promise.resolve({ ...data, speaking: undefined !== this.currentSpeech, queueLength: this.ttsEntries.length });
     }
 
     public override configureDevice(): VirtualDeviceSetup<TtsAttributesSchema> {
@@ -90,5 +78,40 @@ export default class TtsVirtualDeviceLogic extends VirtualDeviceLogic<
                 queueLength: 0,
             },
         };
+    }
+
+    private speakNext(): void {
+        if (undefined !== this.currentSpeech) {
+            return;
+        }
+
+        const textToSpeak = this.ttsEntries.shift();
+
+        if (undefined === textToSpeak) {
+            return;
+        }
+
+        const speech = ++this.speechCounter;
+        this.currentSpeech = speech;
+
+        say.speak(textToSpeak, this.config.voice, 1, (err: string) => {
+            if (err) {
+                this.logger.error(`Could not speak text: ${err}`);
+            }
+
+            if (speech === this.currentSpeech) {
+                this.currentSpeech = undefined;
+                this.speakNext();
+            }
+        });
+    }
+
+    private stopSpeaking(): void {
+        if (undefined === this.currentSpeech) {
+            return;
+        }
+
+        this.currentSpeech = undefined;
+        say.stop();
     }
 }
