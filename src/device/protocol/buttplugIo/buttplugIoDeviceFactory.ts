@@ -1,5 +1,4 @@
 import type { ButtplugClientDevice } from 'buttplug';
-import type { DeviceAttributeValues } from '../../device.js';
 import ButtplugIoDevice from './buttplugIoDevice.js';
 import type KnownDeviceRegistry from '../../knownDeviceRegistry.js';
 import type KnownDevice from '../../../settings/knownDevice.js';
@@ -9,7 +8,12 @@ import type EventEmitterFactory from '../../../factory/eventEmitterFactory.js';
 import type { DetectionId } from '../../deviceId.js';
 import { DeviceId } from '../../deviceId.js';
 import buttplugIoAttributesSchema from './buttplugIoAttributesSchema.js';
-import type { ButtplugIoDescriptor } from './buttplugIoAttributesSchema.js';
+import type {
+    ButtplugIoActuatorKey,
+    ButtplugIoAttributeValues,
+    ButtplugIoDescriptor,
+    ButtplugIoSensorDescriptor,
+} from './buttplugIoAttributesSchema.js';
 import type JsonSchemaValidatorFactory from '../../../schemaValidation/JsonSchemaValidatorFactory.js';
 
 export default class ButtplugIoDeviceFactory
@@ -80,28 +84,29 @@ export default class ButtplugIoDeviceFactory
 
     private static parseDevice(buttplugDevice: ButtplugClientDevice): {
         descriptors: ButtplugIoDescriptor[];
-        attributes: DeviceAttributeValues;
+        attributes: ButtplugIoAttributeValues;
         actuatorStepCounts: ReadonlyMap<string, number>;
     } {
         const descriptors: ButtplugIoDescriptor[] = [];
-        const attributes: DeviceAttributeValues = {};
+        const actuatorValues: Record<ButtplugIoActuatorKey, number | boolean> = {};
+        const sensorValues: Record<ButtplugIoSensorDescriptor['key'], number> = {};
         const actuatorStepCounts = new Map<string, number>();
 
         for (const item of buttplugDevice.messageAttributes.ScalarCmd ?? []) {
-            const key = `${item.ActuatorType}-${item.Index}`;
+            const key: ButtplugIoActuatorKey = `${item.ActuatorType}-${item.Index}`;
 
             if (item.StepCount !== ButtplugIoDeviceFactory.RANGE_BOUNDS_LENGTH) {
                 descriptors.push({ key, label: item.FeatureDescriptor, kind: 'range', min: 0, max: item.StepCount });
-                attributes[key] = 0;
+                actuatorValues[key] = 0;
                 actuatorStepCounts.set(key, item.StepCount);
             } else {
                 descriptors.push({ key, label: item.FeatureDescriptor, kind: 'bool' });
-                attributes[key] = false;
+                actuatorValues[key] = false;
             }
         }
 
         for (const item of buttplugDevice.messageAttributes.SensorReadCmd ?? []) {
-            const key = `${item.SensorType}-${item.Index}`;
+            const key: ButtplugIoSensorDescriptor['key'] = `${item.SensorType}-${item.Index}`;
 
             // A range is defined by two numbers, if there are more or less, fall back
             // to a plain integer attribute. Not that dramatic for a sensor after all.
@@ -118,9 +123,9 @@ export default class ButtplugIoDeviceFactory
                 descriptors.push({ key, label: item.FeatureDescriptor, kind: 'int' });
             }
 
-            attributes[key] = 0;
+            sensorValues[key] = 0;
         }
 
-        return { descriptors, attributes, actuatorStepCounts };
+        return { descriptors, attributes: { ...actuatorValues, ...sensorValues }, actuatorStepCounts };
     }
 }

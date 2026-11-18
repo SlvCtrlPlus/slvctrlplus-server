@@ -1,8 +1,13 @@
 import { Exclude, Expose } from 'class-transformer';
 import type { ButtplugClientDevice } from 'buttplug';
 import { ActuatorType } from 'buttplug';
-import type { DeviceDataApplyError, DeviceDataUpdate, DeviceAttributeValues, DeviceInfo } from '../../device.js';
-import type { TObject } from '@sinclair/typebox';
+import type { DeviceDataApplyError, DeviceDataUpdate, DeviceInfo } from '../../device.js';
+import type {
+    ButtplugIoActuatorKey,
+    ButtplugIoAttributesSchema,
+    ButtplugIoAttributeValues,
+    ButtplugIoSensorDescriptor,
+} from './buttplugIoAttributesSchema.js';
 import Device from '../../device.js';
 import type EventEmitter from 'events';
 import { asyncHandler } from '../../../util/async.js';
@@ -11,7 +16,7 @@ import { logError } from '../../../util/error.js';
 import type JsonSchemaValidatorFactory from '../../../schemaValidation/JsonSchemaValidatorFactory.js';
 
 @Exclude()
-export default class ButtplugIoDevice extends Device
+export default class ButtplugIoDevice extends Device<ButtplugIoAttributesSchema>
 {
     private static readonly REFRESH_INTERVAL_FOR_SENSOR_DEVICES_MS = 100;
 
@@ -30,8 +35,8 @@ export default class ButtplugIoDevice extends Device
         deviceInfo: DeviceInfo,
         deviceModel: string,
         buttplugClientDevice: ButtplugClientDevice,
-        attributesSchema: TObject,
-        attributes: DeviceAttributeValues,
+        attributesSchema: ButtplugIoAttributesSchema,
+        attributes: ButtplugIoAttributeValues,
         validatorFactory: JsonSchemaValidatorFactory,
         actuatorStepCounts: ReadonlyMap<string, number>,
         eventEmitter: EventEmitter,
@@ -60,7 +65,7 @@ export default class ButtplugIoDevice extends Device
         return this.buttplugClientDevice;
     }
 
-    protected override async applyDeviceData(update: DeviceDataUpdate<TObject>): Promise<DeviceDataApplyError[]> {
+    protected override async applyDeviceData(update: DeviceDataUpdate<ButtplugIoAttributesSchema>): Promise<DeviceDataApplyError[]> {
         const errors: DeviceDataApplyError[] = [];
 
         for (const [key, value] of Object.entries(update)) {
@@ -89,8 +94,11 @@ export default class ButtplugIoDevice extends Device
                 continue;
             }
 
-            await this.send(actuatorType, parseInt(indexStr, 10), valueToSend);
-            this.data[key] = value;
+            const index = parseInt(indexStr, 10);
+            const actuatorKey: ButtplugIoActuatorKey = `${actuatorType}-${index}`;
+
+            await this.send(actuatorType, index, valueToSend);
+            this.data[actuatorKey] = value;
         }
 
         return errors;
@@ -105,7 +113,7 @@ export default class ButtplugIoDevice extends Device
     protected override async doRefresh(): Promise<void> {
         for (const sensor of this.buttplugClientDevice.messageAttributes.SensorReadCmd ?? []) {
             const value = await this.buttplugClientDevice.sensorRead(sensor.Index, sensor.SensorType);
-            const key = `${sensor.SensorType}-${sensor.Index}`;
+            const key: ButtplugIoSensorDescriptor['key'] = `${sensor.SensorType}-${sensor.Index}`;
 
             if (key in this.data) {
                 if (undefined === value[0] || isNaN(value[0])) {

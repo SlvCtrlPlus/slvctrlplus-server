@@ -1,35 +1,47 @@
 import { Type } from '@sinclair/typebox';
-import type { TObject, TProperties } from '@sinclair/typebox';
+import type { Static, TBoolean, TInteger, TObject, TReadonly } from '@sinclair/typebox';
+import type { ActuatorType, SensorType } from 'buttplug';
 import { rangeProperty, boolProperty, intProperty, readOnlyProperty } from '../../attribute/attributeSchema.js';
 
+/** `Unknown` exists for both actuators and sensors; it's typed as a (writable) actuator key. */
+export type ButtplugIoActuatorKey = `${ActuatorType}-${number}`;
+
+export type ButtplugIoSensorKey = `${Exclude<SensorType, SensorType.Unknown>}-${number}`;
+
+type ButtplugIoAttributeProperties = Record<ButtplugIoActuatorKey, TInteger | TBoolean> & Record<ButtplugIoSensorKey, TReadonly<TInteger>>;
+
+export type ButtplugIoAttributesSchema = TObject<ButtplugIoAttributeProperties>;
+
+export type ButtplugIoAttributeValues = Static<ButtplugIoAttributesSchema>;
+
 export type ButtplugIoActuatorDescriptor = {
-    key: string;
+    key: ButtplugIoActuatorKey;
     label: string;
     kind: 'range';
     min: number;
     max: number;
 } | {
-    key: string;
+    key: ButtplugIoActuatorKey;
     label: string;
     kind: 'bool';
 };
 
 export type ButtplugIoSensorDescriptor = {
-    key: string;
+    key: `${SensorType}-${number}`;
     label: string;
     kind: 'rangeInt';
     min: number;
     max: number;
 } | {
-    key: string;
+    key: `${SensorType}-${number}`;
     label: string;
     kind: 'int';
 };
 
 export type ButtplugIoDescriptor = ButtplugIoActuatorDescriptor | ButtplugIoSensorDescriptor;
 
-const buttplugIoAttributesSchema = (descriptors: ButtplugIoDescriptor[]): TObject => {
-    const properties: TProperties = {};
+const buttplugIoAttributesSchema = (descriptors: ButtplugIoDescriptor[]): ButtplugIoAttributesSchema => {
+    const properties: ButtplugIoAttributeProperties = {};
 
     for (const desc of descriptors) {
         switch (desc.kind) {

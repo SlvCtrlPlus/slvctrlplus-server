@@ -6,8 +6,8 @@ import { EventEmitter } from 'events';
 import { DeviceId } from '../../../../../src/device/deviceId.js';
 import Logger from '../../../../../src/logging/Logger.js';
 import buttplugIoAttributesSchema from '../../../../../src/device/protocol/buttplugIo/buttplugIoAttributesSchema.js';
-import type { ButtplugIoDescriptor } from '../../../../../src/device/protocol/buttplugIo/buttplugIoAttributesSchema.js';
-import type { DeviceAttributeValues } from '../../../../../src/device/device.js';
+import type { ButtplugIoAttributeValues, ButtplugIoDescriptor } from '../../../../../src/device/protocol/buttplugIo/buttplugIoAttributesSchema.js';
+import type { AnyDevice } from '../../../../../src/device/device.js';
 import DeviceDataValidationError from '../../../../../src/device/deviceDataValidationError.js';
 import type { TSchema } from '@sinclair/typebox';
 import type JsonSchemaValidatorFactory from '../../../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
@@ -27,7 +27,7 @@ describe('ButtplugIoDevice', () => {
     function createDevice(
         buttplugDeviceMock: ButtplugClientDevice,
         descriptors: ButtplugIoDescriptor[],
-        attrs: DeviceAttributeValues,
+        attrs: ButtplugIoAttributeValues,
         stepCounts?: Map<string, number>,
     ): ButtplugIoDevice {
         const schema = buttplugIoAttributesSchema(descriptors);
@@ -55,7 +55,7 @@ describe('ButtplugIoDevice', () => {
         const descriptors: ButtplugIoDescriptor[] = [
             { key: 'Rotate-1', label: 'Rotate', kind: 'bool' },
         ];
-        const attrs: DeviceAttributeValues = { 'Rotate-1': false };
+        const attrs: ButtplugIoAttributeValues = { 'Rotate-1': false };
 
         const device = createDevice(buttplugDeviceMock, descriptors, attrs);
 
@@ -71,7 +71,7 @@ describe('ButtplugIoDevice', () => {
         const descriptors: ButtplugIoDescriptor[] = [
             { key: 'Vibrate-2', label: 'Vibrator', kind: 'range', min: 0, max: 20 },
         ];
-        const attrs: DeviceAttributeValues = { 'Vibrate-2': 0 };
+        const attrs: ButtplugIoAttributeValues = { 'Vibrate-2': 0 };
         const stepCounts = new Map([['Vibrate-2', 20]]);
 
         const device = createDevice(buttplugDeviceMock, descriptors, attrs, stepCounts);
@@ -93,7 +93,7 @@ describe('ButtplugIoDevice', () => {
         const descriptors: ButtplugIoDescriptor[] = [
             { key: 'Rotate-1', label: 'Rotate', kind: 'bool' },
         ];
-        const attrs: DeviceAttributeValues = { 'Rotate-1': false };
+        const attrs: ButtplugIoAttributeValues = { 'Rotate-1': false };
 
         const device = createDevice(buttplugDeviceMock, descriptors, attrs);
 
@@ -109,11 +109,13 @@ describe('ButtplugIoDevice', () => {
         const descriptors: ButtplugIoDescriptor[] = [
             { key: 'Pressure-1', label: 'Pressure', kind: 'int' },
         ];
-        const attrs: DeviceAttributeValues = { 'Pressure-1': 5 };
+        const attrs: ButtplugIoAttributeValues = { 'Pressure-1': 5 };
 
         const device = createDevice(buttplugDeviceMock, descriptors, attrs);
+        // Untyped access, like a client sending JSON (sensor keys are read-only at type level)
+        const untypedDevice: AnyDevice = device;
 
-        await expect(device.updateDeviceData({ 'Pressure-1': 10 })).rejects.toThrow(DeviceDataValidationError);
+        await expect(untypedDevice.updateDeviceData({ 'Pressure-1': 10 })).rejects.toThrow(DeviceDataValidationError);
 
         expect(device.getDeviceData()['Pressure-1']).toStrictEqual(5);
         expect(buttplugDeviceMock.scalar).not.toHaveBeenCalled();
@@ -124,7 +126,7 @@ describe('ButtplugIoDevice', () => {
         const descriptors: ButtplugIoDescriptor[] = [
             { key: 'Battery-0', label: 'Battery', kind: 'rangeInt', min: 0, max: 100 },
         ];
-        const attrs: DeviceAttributeValues = { 'Battery-0': 0 };
+        const attrs: ButtplugIoAttributeValues = { 'Battery-0': 0 };
 
         const device = createDevice(buttplugDeviceMock, descriptors, attrs);
 
