@@ -1,6 +1,5 @@
 import { Exclude, Expose } from 'class-transformer';
 import SlvCtrlPlusDevice from './slvCtrlPlusDevice.js';
-import DeviceState from '../../deviceState.js';
 import type { DeviceAttributeValues, DeviceDataApplyError, DeviceDataUpdate, DeviceInfo } from '../../device.js';
 import type { TObject } from '@sinclair/typebox';
 import type SlvCtrlProtocol from './slvCtrlProtocol.js';
@@ -70,8 +69,6 @@ export default class GenericSlvCtrlPlusDevice extends SlvCtrlPlusDevice
             }
 
             try {
-                this.state = DeviceState.busy;
-
                 const response = await this.send({
                     command: 'set',
                     args: [key, typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : JSON.stringify(value)],
@@ -83,8 +80,6 @@ export default class GenericSlvCtrlPlusDevice extends SlvCtrlPlusDevice
                 }
             } catch (e: unknown) {
                 errors.push({ path: `/${key}`, message: e instanceof Error ? e.message : String(e) });
-            } finally {
-                this.state = DeviceState.ready;
             }
         }
 

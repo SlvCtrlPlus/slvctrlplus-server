@@ -53,12 +53,9 @@ export default class VirtualDevice<
 
     protected override async applyDeviceData(update: DeviceDataUpdate<ExtractSchema<TLogic>>): Promise<DeviceDataApplyError[]> {
         try {
-            this.state = DeviceState.busy;
             this.setDeviceData(await this.deviceLogic.applyDeviceData(this.getDeviceData(), update));
         } catch (e: unknown) {
             return [{ path: '/', message: normalizeError(e).message }];
-        } finally {
-            this.state = DeviceState.ready;
         }
 
         return [];

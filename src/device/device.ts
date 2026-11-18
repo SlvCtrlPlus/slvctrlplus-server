@@ -197,6 +197,9 @@ export default abstract class Device<
 
     private closePromise?: Promise<void>;
 
+    /** Settles when the last queued update is done, so updates of this device run one after the other. */
+    private updateQueue: Promise<unknown> = Promise.resolve();
+
     private readonly eventEmitter: EventEmitter;
 
     protected constructor(
@@ -281,36 +284,23 @@ export default abstract class Device<
     }
 
     /**
-     * Apply a partial attribute update (template method).
+     * Apply a partial attribute update (template method). Updates are queued and run one after the other,
+     * each one validated against the data left by the previous one.
      *
      * 1. Reject writes to read-only attributes
      * 2. Build a merged candidate via `buildCandidate` (overridable for transition-aware merges)
      * 3. Validate the candidate against the current schema (ajv, x-keywords active)
      * 4. If invalid → throw `DeviceDataValidationError` (zero device messages sent)
-     * 5. If valid → delegate to `applyDeviceData` for ordered side-effects
+     * 5. If valid → delegate to `applyDeviceData` for ordered side-effects (device is busy meanwhile)
      * 6. Return result envelope
      * @throws DeviceDataValidationError if the update writes read-only attributes or the merged candidate fails schema validation.
+     * @throws Error if the device is closing or closed when the update's turn comes.
      */
     public async updateDeviceData(update: DeviceDataUpdate<TAttributesSchema>): Promise<DeviceDataUpdateResult<Static<TAttributesSchema>>> {
-        const readOnlyPaths = Device.findReadOnlyPaths(this.dataSchema, update, '');
+        const result = this.updateQueue.then(async () => this.performUpdate(update));
+        this.updateQueue = result.catch(() => undefined);
 
-        if (readOnlyPaths.length > 0) {
-            throw new DeviceDataValidationError(
-                `Attribute update failed validation: ${readOnlyPaths.join(', ')} ${readOnlyPaths.length > 1 ? 'are' : 'is'} read-only`,
-                readOnlyPaths.map((path): DeviceDataApplyError => ({ path, message: 'must not be written (read-only)' })),
-            );
-        }
-
-        this.validateCandidate(this.buildCandidate(update));
-
-        const errors = await this.applyDeviceData(update);
-
-        this.updateLastRefresh();
-
-        return {
-            deviceData: this.getDeviceData(),
-            errors,
-        };
+        return result;
     }
 
     /**
@@ -388,6 +378,43 @@ export default abstract class Device<
      * Implementations should collect per-group errors rather than throwing.
      */
     protected abstract applyDeviceData(update: DeviceDataUpdate<TAttributesSchema>): Promise<DeviceDataApplyError[]>;
+
+    private async performUpdate(update: DeviceDataUpdate<TAttributesSchema>): Promise<DeviceDataUpdateResult<Static<TAttributesSchema>>> {
+        if (this.state === DeviceState.closed || this.state === DeviceState.closing) {
+            throw new Error('Cannot update device as it is closed or closing');
+        }
+
+        const readOnlyPaths = Device.findReadOnlyPaths(this.dataSchema, update, '');
+
+        if (readOnlyPaths.length > 0) {
+            throw new DeviceDataValidationError(
+                `Attribute update failed validation: ${readOnlyPaths.join(', ')} ${readOnlyPaths.length > 1 ? 'are' : 'is'} read-only`,
+                readOnlyPaths.map((path): DeviceDataApplyError => ({ path, message: 'must not be written (read-only)' })),
+            );
+        }
+
+        this.validateCandidate(this.buildCandidate(update));
+
+        const previousState = this.state;
+        this.state = DeviceState.busy;
+        let errors: DeviceDataApplyError[];
+
+        try {
+            errors = await this.applyDeviceData(update);
+        } finally {
+            // a close started meanwhile keeps its state
+            if (undefined === this.closePromise) {
+                this.state = previousState;
+            }
+        }
+
+        this.updateLastRefresh();
+
+        return {
+            deviceData: this.getDeviceData(),
+            errors,
+        };
+    }
 
     private async performClose(): Promise<void>
     {

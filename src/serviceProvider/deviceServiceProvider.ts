@@ -5,7 +5,6 @@ import type { Config } from 'unique-names-generator';
 import { adjectives } from 'unique-names-generator';
 import DeviceNameGenerator from '../device/deviceNameGenerator.js';
 import { starWarsNouns } from '../util/dictionary.js';
-import BufferedDeviceUpdater from '../device/updater/bufferedDeviceUpdater.js';
 import GenericDeviceUpdater from '../device/genericDeviceUpdater.js';
 import SerialDeviceTransportFactory from '../device/transport/serialDeviceTransportFactory.js';
 import DeviceProviderManager from '../device/provider/deviceProviderManager.js';
@@ -176,9 +175,8 @@ export default class DeviceServiceProvider implements ServiceProvider<ServiceMap
 
         container.set('device.updater', () => {
             const logger = container.get('logger.default');
-            const deviceUpdater = new GenericDeviceUpdater(logger);
 
-            return new BufferedDeviceUpdater(deviceUpdater);
+            return new GenericDeviceUpdater(logger);
         });
 
         container.set('device.provider.manager', (): DeviceProviderManager => new DeviceProviderManager(

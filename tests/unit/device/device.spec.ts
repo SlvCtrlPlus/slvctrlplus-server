@@ -6,6 +6,7 @@ import type { TSchema } from '@sinclair/typebox';
 import Device, { applyDeviceDataHandlers } from '../../../src/device/device.js';
 import type { DeviceAttributeValues, DeviceDataApplyError, DeviceDataUpdate, DeviceSchema } from '../../../src/device/device.js';
 import DeviceDataValidationError from '../../../src/device/deviceDataValidationError.js';
+import DeviceState from '../../../src/device/deviceState.js';
 import { DeviceId } from '../../../src/device/deviceId.js';
 import Logger from '../../../src/logging/Logger.js';
 import type JsonSchemaValidatorFactory from '../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
@@ -13,7 +14,7 @@ import type JsonSchemaValidator from '../../../src/schemaValidation/JsonSchemaVa
 import { boolProperty, intProperty, readOnlyProperty } from '../../../src/device/attribute/attributeSchema.js';
 
 class SchemaTestDevice extends Device<DeviceSchema> {
-    public readonly applied = vi.fn<(update: DeviceDataUpdate<DeviceSchema>) => void>();
+    public readonly applied = vi.fn<(update: DeviceDataUpdate<DeviceSchema>) => Promise<void>>(async () => Promise.resolve());
 
     public constructor(schema: DeviceSchema, data: DeviceAttributeValues) {
         const validator = mock<JsonSchemaValidator<TSchema>>();
@@ -36,10 +37,14 @@ class SchemaTestDevice extends Device<DeviceSchema> {
         );
     }
 
-    protected override async applyDeviceData(update: DeviceDataUpdate<DeviceSchema>): Promise<DeviceDataApplyError[]> {
-        this.applied(update);
+    public markAsFailed(): void {
+        this.state = DeviceState.error;
+    }
 
-        return Promise.resolve([]);
+    protected override async applyDeviceData(update: DeviceDataUpdate<DeviceSchema>): Promise<DeviceDataApplyError[]> {
+        await this.applied(update);
+
+        return [];
     }
 }
 
@@ -96,6 +101,93 @@ describe('Device', () => {
                 validationErrors: [{ path: '/running' }],
             });
             expect(device.applied).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('updateDeviceData queue', () => {
+        const schema = Type.Object({ level: intProperty({ label: 'Level' }) });
+
+        function deferred(): { promise: Promise<void>; resolve: () => void; reject: (e: Error) => void } {
+            let resolve: () => void = () => {};
+            let reject: (e: Error) => void = () => {};
+            const promise = new Promise<void>((res, rej) => {
+                resolve = res;
+                reject = rej;
+            });
+
+            return { promise, resolve, reject };
+        }
+
+        it('applies updates one after the other', async () => {
+            const device = new SchemaTestDevice(schema, { level: 1 });
+            const first = deferred();
+            device.applied.mockReturnValueOnce(first.promise);
+
+            const firstUpdate = device.updateDeviceData({ level: 2 });
+            const secondUpdate = device.updateDeviceData({ level: 3 });
+            await vi.waitFor(() => expect(device.applied).toHaveBeenCalledTimes(1));
+
+            expect(device.getState).toBe(DeviceState.busy);
+
+            first.resolve();
+            await Promise.all([firstUpdate, secondUpdate]);
+
+            expect(device.applied).toHaveBeenNthCalledWith(1, { level: 2 });
+            expect(device.applied).toHaveBeenNthCalledWith(2, { level: 3 });
+            expect(device.getState).toBe(DeviceState.ready);
+        });
+
+        it('applies the next update after a failed one', async () => {
+            const device = new SchemaTestDevice(schema, { level: 1 });
+            device.applied.mockRejectedValueOnce(new Error('apply failed'));
+
+            const firstUpdate = device.updateDeviceData({ level: 2 });
+            const secondUpdate = device.updateDeviceData({ level: 3 });
+
+            await expect(firstUpdate).rejects.toThrow('apply failed');
+            await expect(secondUpdate).resolves.toMatchObject({ errors: [] });
+            expect(device.applied).toHaveBeenCalledTimes(2);
+        });
+
+        it('restores the previous state after an update', async () => {
+            const device = new SchemaTestDevice(schema, { level: 1 });
+            device.markAsFailed();
+
+            await device.updateDeviceData({ level: 2 });
+
+            expect(device.getState).toBe(DeviceState.error);
+        });
+
+        it('keeps the closing state of a close started during an update', async () => {
+            const device = new SchemaTestDevice(schema, { level: 1 });
+            const first = deferred();
+            device.applied.mockReturnValueOnce(first.promise);
+
+            const update = device.updateDeviceData({ level: 2 });
+            await vi.waitFor(() => expect(device.applied).toHaveBeenCalledTimes(1));
+            const close = device.close();
+            first.resolve();
+            await update;
+
+            expect([DeviceState.closing, DeviceState.closed]).toContain(device.getState);
+            await close;
+        });
+
+        it('rejects updates whose turn comes after the device was closed', async () => {
+            const device = new SchemaTestDevice(schema, { level: 1 });
+            const first = deferred();
+            device.applied.mockReturnValueOnce(first.promise);
+
+            const firstUpdate = device.updateDeviceData({ level: 2 });
+            const secondUpdate = device.updateDeviceData({ level: 3 });
+            await vi.waitFor(() => expect(device.applied).toHaveBeenCalledTimes(1));
+            const close = device.close();
+            first.resolve();
+
+            await firstUpdate;
+            await expect(secondUpdate).rejects.toThrow('Cannot update device as it is closed or closing');
+            expect(device.applied).toHaveBeenCalledTimes(1);
+            await close;
         });
     });
 
