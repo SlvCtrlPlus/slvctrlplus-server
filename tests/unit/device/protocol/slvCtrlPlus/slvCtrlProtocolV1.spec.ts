@@ -294,5 +294,14 @@ describe('slvCtrlProtocolV1', () => {
 
             expect(validator.validate({ ...data, level: 20 })).toBe(true);
         });
+
+        it('rejects attributes the device does not have', () => {
+            const ajv = new Ajv2020({ allErrors: true, strict: true });
+            registerAttributeSchemaKeywords(ajv);
+            const { schema, data } = new SlvCtrlProtocolV1().getAttributes({ level: 'rw[int(0..100)]' });
+            const validator = new JsonSchemaValidatorFactory(ajv).create(schema);
+
+            expect(validator.validate({ ...data, unknown: 1 })).toBe(false);
+        });
     });
 });

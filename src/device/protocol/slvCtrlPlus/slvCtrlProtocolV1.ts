@@ -42,7 +42,7 @@ export default class SlvCtrlProtocolV1 extends SlvCtrlProtocol
             data[attrName] = parsed.initialValue;
         }
 
-        return { schema: Type.Object(properties), data };
+        return { schema: Type.Object(properties, { additionalProperties: false }), data };
     }
 
     private static parseAttributeDefinition(name: string, definition: string): { property: TSchema, initialValue: unknown } | undefined {
