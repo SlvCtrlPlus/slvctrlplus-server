@@ -1,13 +1,14 @@
 import { Exclude } from 'class-transformer';
 import type EventEmitter from 'events';
 import type { DeviceDataApplyError, DeviceDataUpdate, DeviceInfo } from '../../device.js';
-import { DeviceEvent } from '../../device.js';
+import { applyDeviceDataHandlers, DeviceEvent } from '../../device.js';
 import type { NoDeviceConfig } from '../../deviceConfig.js';
 import type { Peripheral } from '@stoprocent/noble';
 import type Logger from '../../../logging/Logger.js';
 import BleDevice from '../../bleDevice.js';
 import type MessageResponseHandler from '../messageResponseHandler.js';
 import AiroticProtocol from './airoticProtocol.js';
+import type { AiroticProtocolMessageWithoutResponse } from './airoticProtocol.js';
 import { sleep } from '../../../util/async.js';
 import type BleUartDeviceTransport from '../../transport/bleDeviceTransport.js';
 import { HALF_FACTOR, MIN_AS_SECONDS, SECOND_AS_MILLISECONDS } from '../../../util/numbers.js';
@@ -75,37 +76,41 @@ export default class AiroticDevice extends BleDevice<AiroticAttributesSchema, Ai
     }
 
     protected override async applyDeviceData(update: DeviceDataUpdate<AiroticAttributesSchema>): Promise<DeviceDataApplyError[]> {
-        const errors: DeviceDataApplyError[] = [];
+        return applyDeviceDataHandlers(update, {
+            restColor: async color => {
+                await this.sendColor(AiroticProtocol.createSelectRestColorMessage(), color);
+                this.data.restColor = color;
+            },
+            breathInColor: async color => {
+                await this.sendColor(AiroticProtocol.createSelectBreathInColorMessage(), color);
+                this.data.breathInColor = color;
+            },
+            resetColors: async resetColors => {
+                if (!resetColors) {
+                    return;
+                }
 
-        if ('restColor' in update && update.restColor !== undefined) {
-            const { r, g, b } = AiroticDevice.parseColor(update.restColor);
-            await this.messageResponseHandler.send(AiroticProtocol.createSelectRestColorMessage());
-            await sleep(SLEEP_BETWEEN_COMMANDS_MS);
-            await this.messageResponseHandler.send(AiroticProtocol.createSetColorMessage(r, g, b));
-            this.data.restColor = update.restColor;
-        }
+                await this.messageResponseHandler.send(AiroticProtocol.createResetColorsMessage());
+                this.data.restColor = DEFAULT_REST_COLOR;
+                this.data.breathInColor = DEFAULT_BREATH_IN_COLOR;
+            },
+            reboot: async reboot => {
+                if (!reboot) {
+                    return;
+                }
 
-        if ('breathInColor' in update && update.breathInColor !== undefined) {
-            const { r, g, b } = AiroticDevice.parseColor(update.breathInColor);
-            await this.messageResponseHandler.send(AiroticProtocol.createSelectBreathInColorMessage());
-            await sleep(SLEEP_BETWEEN_COMMANDS_MS);
-            await this.messageResponseHandler.send(AiroticProtocol.createSetColorMessage(r, g, b));
-            this.data.breathInColor = update.breathInColor;
-        }
+                await this.messageResponseHandler.send(AiroticProtocol.createRebootMessage());
+                await sleep(SLEEP_BETWEEN_COMMANDS_MS);
+                await this.close();
+            },
+        });
+    }
 
-        if ('resetColors' in update && update.resetColors === true) {
-            await this.messageResponseHandler.send(AiroticProtocol.createResetColorsMessage());
-            this.data.restColor = DEFAULT_REST_COLOR;
-            this.data.breathInColor = DEFAULT_BREATH_IN_COLOR;
-        }
-
-        if ('reboot' in update && update.reboot === true) {
-            await this.messageResponseHandler.send(AiroticProtocol.createRebootMessage());
-            await sleep(SLEEP_BETWEEN_COMMANDS_MS);
-            await this.close();
-        }
-
-        return errors;
+    private async sendColor(selectColorMessage: AiroticProtocolMessageWithoutResponse, color: string): Promise<void> {
+        const { r, g, b } = AiroticDevice.parseColor(color);
+        await this.messageResponseHandler.send(selectColorMessage);
+        await sleep(SLEEP_BETWEEN_COMMANDS_MS);
+        await this.messageResponseHandler.send(AiroticProtocol.createSetColorMessage(r, g, b));
     }
 
     private onReceiveTransportData(data: Buffer): void {

@@ -163,44 +163,54 @@ describe('AiroticDevice', () => {
     });
 
     describe('color parsing', () => {
-        it('throws when color has wrong number of components', async () => {
+        it('reports an error when color has wrong number of components', async () => {
             const device = createDevice();
 
-            await expect(
-                device.updateDeviceData({ restColor: '255,0' }),
-            ).rejects.toThrow('Invalid color format: expected 3 components, got 2');
+            const result = await device.updateDeviceData({ restColor: '255,0' });
+
+            expect(result.errors).toStrictEqual([{ path: '/restColor', message: 'Invalid color format: expected 3 components, got 2' }]);
+            expect(result.deviceData.restColor).toBe('0,0,255');
+            expect(mockHandler.send).not.toHaveBeenCalled();
         });
 
-        it('throws when color has too many components', async () => {
+        it('reports an error when color has too many components', async () => {
             const device = createDevice();
 
-            await expect(
-                device.updateDeviceData({ restColor: '255,0,0,0' }),
-            ).rejects.toThrow('Invalid color format: expected 3 components, got 4');
+            const result = await device.updateDeviceData({ restColor: '255,0,0,0' });
+
+            expect(result.errors).toStrictEqual([{ path: '/restColor', message: 'Invalid color format: expected 3 components, got 4' }]);
+            expect(result.deviceData.restColor).toBe('0,0,255');
+            expect(mockHandler.send).not.toHaveBeenCalled();
         });
 
-        it('throws when color channel value is above 255', async () => {
+        it('reports an error when color channel value is above 255', async () => {
             const device = createDevice();
 
-            await expect(
-                device.updateDeviceData({ restColor: '255,0,300' }),
-            ).rejects.toThrow('Invalid color channel value: 300');
+            const result = await device.updateDeviceData({ restColor: '255,0,300' });
+
+            expect(result.errors).toStrictEqual([{ path: '/restColor', message: 'Invalid color channel value: 300' }]);
+            expect(result.deviceData.restColor).toBe('0,0,255');
+            expect(mockHandler.send).not.toHaveBeenCalled();
         });
 
-        it('throws when color channel value is negative', async () => {
+        it('reports an error when color channel value is negative', async () => {
             const device = createDevice();
 
-            await expect(
-                device.updateDeviceData({ restColor: '255,-1,0' }),
-            ).rejects.toThrow('Invalid color channel value: -1');
+            const result = await device.updateDeviceData({ restColor: '255,-1,0' });
+
+            expect(result.errors).toStrictEqual([{ path: '/restColor', message: 'Invalid color channel value: -1' }]);
+            expect(result.deviceData.restColor).toBe('0,0,255');
+            expect(mockHandler.send).not.toHaveBeenCalled();
         });
 
-        it('throws when color channel value is not a number', async () => {
+        it('reports an error when color channel value is not a number', async () => {
             const device = createDevice();
 
-            await expect(
-                device.updateDeviceData({ restColor: '255,abc,0' }),
-            ).rejects.toThrow('Invalid color channel value: abc');
+            const result = await device.updateDeviceData({ restColor: '255,abc,0' });
+
+            expect(result.errors).toStrictEqual([{ path: '/restColor', message: 'Invalid color channel value: abc' }]);
+            expect(result.deviceData.restColor).toBe('0,0,255');
+            expect(mockHandler.send).not.toHaveBeenCalled();
         });
 
         it('correctly parses boundary values 0 and 255', async () => {
