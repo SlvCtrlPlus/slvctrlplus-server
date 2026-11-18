@@ -45,7 +45,53 @@ export type DeviceDataPatch<T extends TSchema> = T extends TUnion<infer B>
 
 export type DeviceData = DeviceDataUpdate<TObject>;
 
+type UpdateKeys<U> = U extends unknown ? keyof U : never;
+
+type UpdateValue<U, K extends PropertyKey> = U extends unknown ? (K extends keyof U ? Exclude<U[K], undefined> : never) : never;
+
+/**
+ * One handler per writable top-level attribute (across all branches of a union schema).
+ * Handlers run in object order, see `applyDeviceDataHandlers`.
+ */
+export type DeviceDataHandlers<TAttributesSchema extends DeviceSchema> = UpdateHandlers<DeviceDataUpdate<TAttributesSchema>>;
+
+// Read-only keys are typed `never` in updates and get no handler.
+type UpdateHandlers<U> = {
+    [K in UpdateKeys<U> as [UpdateValue<U, K>] extends [never] ? never : K]-?: (value: UpdateValue<U, K>) => Promise<void>;
+};
+
 export type DeviceDataApplyError = { path: string, message: string };
+
+/** The value passed to a handler has already been validated against the schema, so `unknown` is safe here. */
+const isDataHandler = (handler: unknown): handler is (value: unknown) => Promise<void> => typeof handler === 'function';
+
+/**
+ * Runs the handler of every attribute present in `update`, in handler object order.
+ * A failing handler doesn't stop the others; its error is collected with the attribute's path.
+ */
+export const applyDeviceDataHandlers = async <TUpdate extends object>(
+    update: TUpdate,
+    handlers: UpdateHandlers<TUpdate>,
+): Promise<DeviceDataApplyError[]> => {
+    const values = new Map<string, unknown>(Object.entries(update));
+    const errors: DeviceDataApplyError[] = [];
+
+    for (const [key, handler] of Object.entries<unknown>(handlers)) {
+        const value = values.get(key);
+
+        if (value === undefined || !isDataHandler(handler)) {
+            continue;
+        }
+
+        try {
+            await handler(value);
+        } catch (e: unknown) {
+            errors.push({ path: `/${key}`, message: e instanceof Error ? e.message : String(e) });
+        }
+    }
+
+    return errors;
+};
 
 export type DeviceDataUpdateResult<T extends DeviceAttributeValues = DeviceAttributeValues> = {
     deviceData: T;

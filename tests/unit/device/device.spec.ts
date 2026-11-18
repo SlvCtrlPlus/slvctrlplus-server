@@ -3,7 +3,7 @@ import { EventEmitter } from 'events';
 import { mock } from 'vitest-mock-extended';
 import { Type } from '@sinclair/typebox';
 import type { TSchema } from '@sinclair/typebox';
-import Device from '../../../src/device/device.js';
+import Device, { applyDeviceDataHandlers } from '../../../src/device/device.js';
 import type { DeviceAttributeValues, DeviceDataApplyError, DeviceDataUpdate, DeviceSchema } from '../../../src/device/device.js';
 import DeviceDataValidationError from '../../../src/device/deviceDataValidationError.js';
 import { DeviceId } from '../../../src/device/deviceId.js';
@@ -96,6 +96,41 @@ describe('Device', () => {
                 validationErrors: [{ path: '/running' }],
             });
             expect(device.applied).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('applyDeviceDataHandlers', () => {
+        type Update = { first?: number; second?: string; third?: boolean };
+
+        it('runs the handlers of the attributes in the update in handler order', async () => {
+            const calls: string[] = [];
+            const update: Update = { third: true, first: 1 };
+
+            const errors = await applyDeviceDataHandlers(update, {
+                first: async value => { calls.push(`first:${value}`); },
+                second: async value => { calls.push(`second:${value}`); },
+                third: async value => { calls.push(`third:${String(value)}`); },
+            });
+
+            expect(calls).toStrictEqual(['first:1', 'third:true']);
+            expect(errors).toStrictEqual([]);
+        });
+
+        it('collects handler errors with the attribute path and keeps applying the other attributes', async () => {
+            const third = vi.fn(async () => {});
+            const update: Update = { first: 1, second: 'x', third: true };
+
+            const errors = await applyDeviceDataHandlers(update, {
+                first: async () => { throw new Error('first failed'); },
+                second: async () => { throw 'second failed'; },
+                third,
+            });
+
+            expect(errors).toStrictEqual([
+                { path: '/first', message: 'first failed' },
+                { path: '/second', message: 'second failed' },
+            ]);
+            expect(third).toHaveBeenCalledWith(true);
         });
     });
 });

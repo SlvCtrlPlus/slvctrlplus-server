@@ -1,4 +1,5 @@
 import type { DeviceDataApplyError, DeviceDataUpdate, DeviceInfo } from '../../device.js';
+import { applyDeviceDataHandlers } from '../../device.js';
 import type { Estim2bCommand, EStim2bStatus } from './estim2bProtocol.js';
 import type EStim2bProtocol from './estim2bProtocol.js';
 import { Exclude, Expose } from 'class-transformer';
@@ -71,65 +72,15 @@ export default class EStim2bDevice extends PeripheralDevice<EStim2bProtocol, ESt
         return EStim2bDevice.REFRESH_INTERVAL_MS;
     }
 
-    // eslint-disable-next-line complexity
     protected override async applyDeviceData(update: DeviceDataUpdate<EStim2bAttributesSchema>): Promise<DeviceDataApplyError[]> {
-        const errors: DeviceDataApplyError[] = [];
-
-        if ('mode' in update && update.mode !== undefined) {
-            try {
-                const result = await this.sendCommand(this.protocol.createSetModeCommand(update.mode));
-                this.applyStatus(result);
-            } catch (e: unknown) {
-                errors.push({ path: '/mode', message: e instanceof Error ? e.message : String(e) });
-            }
-        }
-
-        if ('channelALevel' in update && update.channelALevel !== undefined) {
-            try {
-                const result = await this.sendCommand(this.protocol.createSetPowerCommand('A', update.channelALevel));
-                this.applyStatus(result);
-            } catch (e: unknown) {
-                errors.push({ path: '/channelALevel', message: e instanceof Error ? e.message : String(e) });
-            }
-        }
-
-        if ('channelBLevel' in update && update.channelBLevel !== undefined) {
-            try {
-                const result = await this.sendCommand(this.protocol.createSetPowerCommand('B', update.channelBLevel));
-                this.applyStatus(result);
-            } catch (e: unknown) {
-                errors.push({ path: '/channelBLevel', message: e instanceof Error ? e.message : String(e) });
-            }
-        }
-
-        if ('pulseFrequency' in update && update.pulseFrequency !== undefined) {
-            try {
-                const result = await this.sendCommand(this.protocol.createSetPulseFrequencyCommand(update.pulseFrequency));
-                this.applyStatus(result);
-            } catch (e: unknown) {
-                errors.push({ path: '/pulseFrequency', message: e instanceof Error ? e.message : String(e) });
-            }
-        }
-
-        if ('pulsePwm' in update && update.pulsePwm !== undefined) {
-            try {
-                const result = await this.sendCommand(this.protocol.createSetPulsePwmCommand(update.pulsePwm));
-                this.applyStatus(result);
-            } catch (e: unknown) {
-                errors.push({ path: '/pulsePwm', message: e instanceof Error ? e.message : String(e) });
-            }
-        }
-
-        if ('highPowerMode' in update && update.highPowerMode !== undefined) {
-            try {
-                const result = await this.sendCommand(this.protocol.createSetPowerModeCommand(update.highPowerMode ? 'H' : 'L'));
-                this.applyStatus(result);
-            } catch (e: unknown) {
-                errors.push({ path: '/highPowerMode', message: e instanceof Error ? e.message : String(e) });
-            }
-        }
-
-        return errors;
+        return applyDeviceDataHandlers(update, {
+            mode: async mode => this.sendAndApplyStatus(this.protocol.createSetModeCommand(mode)),
+            channelALevel: async level => this.sendAndApplyStatus(this.protocol.createSetPowerCommand('A', level)),
+            channelBLevel: async level => this.sendAndApplyStatus(this.protocol.createSetPowerCommand('B', level)),
+            pulseFrequency: async frequency => this.sendAndApplyStatus(this.protocol.createSetPulseFrequencyCommand(frequency)),
+            pulsePwm: async pwm => this.sendAndApplyStatus(this.protocol.createSetPulsePwmCommand(pwm)),
+            highPowerMode: async highPowerMode => this.sendAndApplyStatus(this.protocol.createSetPowerModeCommand(highPowerMode ? 'H' : 'L')),
+        });
     }
 
     protected override async doRefresh(): Promise<void> {
@@ -146,6 +97,10 @@ export default class EStim2bDevice extends PeripheralDevice<EStim2bProtocol, ESt
         }
 
         this.data = EStim2bDevice.attributesFromStatus(status, pulseConfig);
+    }
+
+    private async sendAndApplyStatus(command: Estim2bCommand): Promise<void> {
+        this.applyStatus(await this.sendCommand(command));
     }
 
     private async sendCommand(command: Estim2bCommand): Promise<EStim2bStatus>

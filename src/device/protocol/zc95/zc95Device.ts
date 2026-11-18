@@ -1,5 +1,6 @@
 import { Exclude, Expose } from 'class-transformer';
 import type { DeviceDataUpdate, DeviceDataApplyError, DeviceDataUpdateResult, DeviceInfo } from '../../device.js';
+import { applyDeviceDataHandlers } from '../../device.js';
 import type {
     MinMaxMenuItem,
     MultiChoiceMenuItem,
@@ -110,41 +111,12 @@ export default class Zc95Device extends PeripheralDevice<Zc95Protocol, Zc95Attri
     protected override async applyDeviceData(
         update: DeviceDataUpdate<Zc95AttributesSchema>,
     ): Promise<DeviceDataApplyError[]> {
-        const errors: DeviceDataApplyError[] = [];
-
-        if ('activePattern' in update && typeof update.activePattern === 'number') {
-            try {
-                await this.setAttributeActivePattern(update.activePattern);
-            } catch (e: unknown) {
-                errors.push({ path: '/activePattern', message: e instanceof Error ? e.message : String(e) });
-            }
-        }
-
-        if ('patternStarted' in update && typeof update.patternStarted === 'boolean') {
-            try {
-                await this.setAttributePatternStarted(update.patternStarted);
-            } catch (e: unknown) {
-                errors.push({ path: '/patternStarted', message: e instanceof Error ? e.message : String(e) });
-            }
-        }
-
-        if ('powerChannels' in update && update.powerChannels !== undefined) {
-            try {
-                await this.setAttributePowerChannels(update.powerChannels);
-            } catch (e: unknown) {
-                errors.push({ path: '/powerChannels', message: e instanceof Error ? e.message : String(e) });
-            }
-        }
-
-        if ('patternAttributes' in update && update.patternAttributes !== undefined) {
-            try {
-                await this.setAttributePatternAttributes(update.patternAttributes);
-            } catch (e: unknown) {
-                errors.push({ path: '/patternAttributes', message: e instanceof Error ? e.message : String(e) });
-            }
-        }
-
-        return errors;
+        return applyDeviceDataHandlers(update, {
+            activePattern: async activePattern => this.setAttributeActivePattern(activePattern),
+            patternStarted: async patternStarted => this.setAttributePatternStarted(patternStarted),
+            powerChannels: async powerChannels => this.setAttributePowerChannels(powerChannels),
+            patternAttributes: async patternAttributes => this.setAttributePatternAttributes(patternAttributes),
+        });
     }
 
     /**
