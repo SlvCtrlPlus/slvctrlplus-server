@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'events';
 import { mock } from 'vitest-mock-extended';
+import type { MockProxy } from 'vitest-mock-extended';
 import { Type } from '@sinclair/typebox';
 import type { TSchema } from '@sinclair/typebox';
 import Device, { applyDeviceDataHandlers } from '../../../src/device/device.js';
@@ -16,12 +17,18 @@ import { boolProperty, intProperty, readOnlyProperty } from '../../../src/device
 class SchemaTestDevice extends Device<DeviceSchema> {
     public readonly applied = vi.fn<(update: DeviceDataUpdate<DeviceSchema>) => Promise<void>>(async () => Promise.resolve());
 
-    public constructor(schema: DeviceSchema, data: DeviceAttributeValues) {
-        const validator = mock<JsonSchemaValidator<TSchema>>();
-        validator.validate.mockReturnValue(true);
+    public readonly validators: MockProxy<JsonSchemaValidator<TSchema>>[];
 
+    public constructor(schema: DeviceSchema, data: DeviceAttributeValues) {
+        const validators: MockProxy<JsonSchemaValidator<TSchema>>[] = [];
         const validatorFactory = mock<JsonSchemaValidatorFactory>();
-        validatorFactory.create.mockReturnValue(validator);
+        validatorFactory.create.mockImplementation(() => {
+            const validator = mock<JsonSchemaValidator<TSchema>>();
+            validator.validate.mockReturnValue(true);
+            validators.push(validator);
+
+            return validator;
+        });
 
         const logger = mock<Logger>();
         logger.child.mockReturnValue(mock<Logger>());
@@ -35,6 +42,12 @@ class SchemaTestDevice extends Device<DeviceSchema> {
             new EventEmitter(),
             logger,
         );
+
+        this.validators = validators;
+    }
+
+    public replaceSchema(schema: DeviceSchema): void {
+        this.updateAttributesSchema(schema);
     }
 
     public markAsFailed(): void {
@@ -188,6 +201,28 @@ describe('Device', () => {
             await expect(secondUpdate).rejects.toThrow('Cannot update device as it is closed or closing');
             expect(device.applied).toHaveBeenCalledTimes(1);
             await close;
+        });
+    });
+
+    describe('schema validator lifecycle', () => {
+        const schema = Type.Object({ level: intProperty({ label: 'Level' }) });
+
+        it('disposes the previous validator when the schema is replaced', () => {
+            const device = new SchemaTestDevice(schema, { level: 1 });
+
+            device.replaceSchema(Type.Object({ level: intProperty({ label: 'Level' }) }));
+
+            expect(device.validators).toHaveLength(2);
+            expect(device.validators[0]?.dispose).toHaveBeenCalledOnce();
+            expect(device.validators[1]?.dispose).not.toHaveBeenCalled();
+        });
+
+        it('disposes the validator when the device is closed', async () => {
+            const device = new SchemaTestDevice(schema, { level: 1 });
+
+            await device.close();
+
+            expect(device.validators[0]?.dispose).toHaveBeenCalledOnce();
         });
     });
 

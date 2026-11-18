@@ -343,6 +343,7 @@ export default abstract class Device<
      * Devices should call this instead of setting `attributesSchema` directly.
      */
     protected updateAttributesSchema(schema: TAttributesSchema): void {
+        this.validator.dispose();
         this.dataSchema = schema;
         this.validator = this.validatorFactory.create(schema);
     }
@@ -421,6 +422,7 @@ export default abstract class Device<
         try {
             await this.doClose();
         } finally {
+            this.validator.dispose();
             this.state = DeviceState.closed;
             this.emit(DeviceEvent.deviceDisconnected);
         }
