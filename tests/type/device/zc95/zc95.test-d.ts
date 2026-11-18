@@ -1,36 +1,29 @@
-import { assertType, expectTypeOf } from 'vitest';
+import { expectTypeOf } from 'vitest';
 import type Zc95Device from '../../../../src/device/protocol/zc95/zc95Device.js';
-import type { Zc95StartedDeviceApi } from '../../../../src/device/protocol/zc95/zc95Device.js';
-import type {
-    Zc95AttributeValues,
-    Zc95StartedAttributesSchema,
-} from '../../../../src/device/protocol/zc95/zc95AttributesSchema.js';
-import type { DeviceDataUpdate, DeviceDataUpdateResult } from '../../../../src/device/device.js';
+import type { Zc95AttributeValues } from '../../../../src/device/protocol/zc95/zc95AttributesSchema.js';
+import type { DeviceDataUpdateResult } from '../../../../src/device/device.js';
 
 declare const device: Zc95Device;
 
 // --- getDeviceData returns the full union ---
 expectTypeOf(device.getDeviceData()).toEqualTypeOf<Zc95AttributeValues>();
 
-// --- After narrowing with isPatternStarted(): started-state data is available ---
-
-if (device.isPatternStarted()) {
-    // After narrowing, getDeviceData still returns the union (structuredClone breaks narrowing),
-    // but the discriminant can be used to narrow the result
-    const data = device.getDeviceData();
-    if (data.patternStarted) {
-        expectTypeOf(data.patternAttributes).toEqualTypeOf<Record<string, number>>();
-    }
-
-    // updateDeviceData accepts started-state updates
-    expectTypeOf(device.updateDeviceData({ powerChannels: { 1: 50 } }))
-        .toEqualTypeOf<Promise<DeviceDataUpdateResult<Zc95AttributeValues>>>();
+// --- The discriminant narrows the data to the started branch ---
+const data = device.getDeviceData();
+if (data.patternStarted) {
+    expectTypeOf(data.patternAttributes).toEqualTypeOf<Record<string, number>>();
 }
 
-// --- isPatternStarted() returns a proper type predicate ---
-assertType<(this: Zc95Device) => this is Zc95Device & Zc95StartedDeviceApi>(device.isPatternStarted);
+// --- updateDeviceData accepts updates of each branch ---
+expectTypeOf(device.updateDeviceData({ powerChannels: { 1: 50 } }))
+    .toEqualTypeOf<Promise<DeviceDataUpdateResult<Zc95AttributeValues>>>();
+void device.updateDeviceData({ patternStarted: true, patternAttributes: { 5: 1 } });
+void device.updateDeviceData({ patternStarted: false });
 
-// --- The started branch schema(s) resolve, and updates against them only allow started-state data ---
-expectTypeOf<Zc95StartedAttributesSchema>().not.toBeNever();
-expectTypeOf<{ powerChannels: { 1: number } }>().toExtend<DeviceDataUpdate<Zc95StartedAttributesSchema>>();
-expectTypeOf<{ patternStarted: false }>().not.toExtend<DeviceDataUpdate<Zc95StartedAttributesSchema>>();
+// --- ... but not updates mixing the stopped branch with started-only attributes ---
+// @ts-expect-error powerChannels only exist while a pattern is started
+void device.updateDeviceData({ patternStarted: false, powerChannels: { 1: 5 } });
+// @ts-expect-error patternAttributes only exist while a pattern is started
+void device.updateDeviceData({ patternStarted: false, patternAttributes: { 5: 1 } });
+// @ts-expect-error unknown power channel
+void device.updateDeviceData({ powerChannels: { 7: 5 } });

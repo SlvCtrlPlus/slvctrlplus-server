@@ -20,6 +20,7 @@ import assert from 'assert';
 import { zc95AttributesSchema } from '../../../../../src/device/protocol/zc95/zc95AttributesSchema.js';
 import JsonSchemaValidatorFactory from '../../../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
 import DeviceDataValidationError from '../../../../../src/device/deviceDataValidationError.js';
+import type { AnyDevice } from '../../../../../src/device/device.js';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { registerAttributeSchemaKeywords } from '../../../../../src/device/attribute/attributeSchemaKeywords.js';
 
@@ -106,7 +107,7 @@ describe('Zc95Device', () => {
 
     /** Helper to read powerChannels from a started device with power channels. */
     function getPowerChannels(device: Zc95Device): Record<string, number> {
-        assert(device.isPatternStarted());
+        assert(device.getDeviceData().patternStarted);
         const data = device.getDeviceData();
         assert('powerChannels' in data, 'Expected powerChannels to be present');
         return data.powerChannels;
@@ -272,7 +273,7 @@ describe('Zc95Device', () => {
 
                 await device.updateDeviceData({ patternStarted: true });
 
-                assert(device.isPatternStarted());
+                assert(device.getDeviceData().patternStarted);
                 // powerChannels should NOT be present yet
                 expect('powerChannels' in device.getDeviceData()).toBe(false);
             });
@@ -312,7 +313,7 @@ describe('Zc95Device', () => {
 
                 await device.updateDeviceData({ patternStarted: true });
 
-                assert(device.isPatternStarted());
+                assert(device.getDeviceData().patternStarted);
                 const data = device.getDeviceData();
                 assert(data.patternStarted);
                 expect(data.patternAttributes).toStrictEqual({ '5': 50 });
@@ -328,7 +329,7 @@ describe('Zc95Device', () => {
 
                 expect(mockMsgFactory.createPatternStop).toHaveBeenCalledTimes(1);
                 expect(device.getDeviceData().patternStarted).toStrictEqual(false);
-                expect(device.isPatternStarted()).toBe(false);
+                expect(device.getDeviceData().patternStarted).toBe(false);
             });
 
             it('collects error when the PatternStart response is not OK', async () => {
@@ -380,7 +381,7 @@ describe('Zc95Device', () => {
 
                 const device = createStartedDevice();
 
-                assert(device.isPatternStarted());
+                assert(device.getDeviceData().patternStarted);
                 await device.updateDeviceData({ powerChannels: { 1: 20, 2: 10, 3: 10, 4: 10 } });
 
                 expect(mockMsgFactory.createSetPower).toHaveBeenCalledWith(200, 100, 100, 100);
@@ -392,7 +393,7 @@ describe('Zc95Device', () => {
 
                 const device = createStartedDevice();
 
-                assert(device.isPatternStarted());
+                assert(device.getDeviceData().patternStarted);
                 await device.updateDeviceData({ powerChannels: { 3: 42 } });
 
                 const pc = getPowerChannels(device);
@@ -405,7 +406,7 @@ describe('Zc95Device', () => {
 
                 const device = createStartedDevice();
 
-                assert(device.isPatternStarted());
+                assert(device.getDeviceData().patternStarted);
                 const result = await device.updateDeviceData({ powerChannels: { 1: 5 } });
 
                 expect(result.errors.length).toBeGreaterThan(0);
@@ -423,11 +424,21 @@ describe('Zc95Device', () => {
                     },
                 });
 
-                assert(device.isPatternStarted());
+                assert(device.getDeviceData().patternStarted);
                 // Value 5 exceeds max=0 in the schema → validation failure
                 await expect(
                     device.updateDeviceData({ powerChannels: { 1: 5 } }),
                 ).rejects.toThrow(DeviceDataValidationError);
+            });
+
+            it('throws validation error for unknown power channels without sending SetPower', async () => {
+                // Untyped access, like a client sending JSON
+                const device: AnyDevice = createStartedDevice();
+
+                await expect(
+                    device.updateDeviceData({ powerChannels: { 7: 5 } }),
+                ).rejects.toThrow(DeviceDataValidationError);
+                expect(mockMsgFactory.createSetPower).not.toHaveBeenCalled();
             });
         });
 
@@ -459,7 +470,7 @@ describe('Zc95Device', () => {
                     powerChannelState: defaultPowerChannels,
                 });
 
-                assert(device.isPatternStarted());
+                assert(device.getDeviceData().patternStarted);
                 await device.updateDeviceData({ patternAttributes: { '5': 75 } });
 
                 expect(mockMsgFactory.createPatternMinMaxChange).toHaveBeenCalledWith(5, 75);
@@ -497,7 +508,7 @@ describe('Zc95Device', () => {
                     powerChannelState: defaultPowerChannels,
                 });
 
-                assert(device.isPatternStarted());
+                assert(device.getDeviceData().patternStarted);
                 await device.updateDeviceData({ patternAttributes: { '7': 1 } });
 
                 expect(mockMsgFactory.createPatternMultiChoiceChange).toHaveBeenCalledWith(7, 1);

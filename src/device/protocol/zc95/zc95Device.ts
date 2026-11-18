@@ -1,5 +1,5 @@
 import { Exclude, Expose } from 'class-transformer';
-import type { DeviceDataUpdate, DeviceDataApplyError, DeviceDataUpdateResult, DeviceInfo } from '../../device.js';
+import type { DeviceDataApplyError, DeviceDataHandlers, DeviceDataUpdate, DeviceInfo } from '../../device.js';
 import { applyDeviceDataHandlers } from '../../device.js';
 import type {
     MinMaxMenuItem,
@@ -21,7 +21,6 @@ import type {
     Zc95AttributesSchema,
     Zc95AttributeValues,
     Zc95StartedAttributes,
-    Zc95StartedAttributesSchema,
     Zc95StartedWithPowerAttributes,
 } from './zc95AttributesSchema.js';
 import type JsonSchemaValidatorFactory from '../../../schemaValidation/JsonSchemaValidatorFactory.js';
@@ -42,16 +41,18 @@ export type PowerChannelState = { channel: Zc95DevicePowerChannelIndex, maxOutpu
 /** Power channel keys as they appear in the nested `powerChannels` object. */
 type PowerChannelKey = '1' | '2' | '3' | '4';
 
-/** Narrowed API surface available after `isPatternStarted()` returns true. */
-export type Zc95StartedDeviceApi = {
-    updateDeviceData: (update: DeviceDataUpdate<Zc95StartedAttributesSchema>) => Promise<DeviceDataUpdateResult<Zc95AttributeValues>>;
-    getDeviceData: () => Zc95StartedAttributes;
-};
+type Zc95DataHandlers = DeviceDataHandlers<Zc95AttributesSchema>;
+
+type PowerChannelsUpdate = Parameters<Zc95DataHandlers['powerChannels']>[0];
+
+type PatternAttributesUpdate = Parameters<Zc95DataHandlers['patternAttributes']>[0];
 
 @Exclude()
 export default class Zc95Device extends PeripheralDevice<Zc95Protocol, Zc95AttributesSchema>
 {
     private static readonly powerScaleFactor = 10;
+
+    private static readonly powerChannelKeys: readonly PowerChannelKey[] = ['1', '2', '3', '4'];
 
     @Expose()
     // eslint-disable-next-line @typescript-eslint/no-unused-private-class-members
@@ -97,11 +98,6 @@ export default class Zc95Device extends PeripheralDevice<Zc95Protocol, Zc95Attri
 
         this.transport.onReceive(data => this.onReceivedMessage(data));
         this.messageResponseHandler = messageResponseHandler;
-    }
-
-    /** Type guard: narrows this device to expose power-channel and pattern-attribute keys with precise types. */
-    public isPatternStarted(): this is Zc95Device & Zc95StartedDeviceApi {
-        return this.data.patternStarted;
     }
 
     /**
@@ -152,22 +148,15 @@ export default class Zc95Device extends PeripheralDevice<Zc95Protocol, Zc95Attri
         return this.data;
     }
 
-    private async setAttributePatternAttributes(
-        incoming: Record<string, unknown>,
-    ): Promise<void> {
+    private async setAttributePatternAttributes(incoming: PatternAttributesUpdate): Promise<void> {
         const attrs = this.getStartedAttributes();
 
         for (const [key, value] of Object.entries(incoming)) {
-            if (typeof value !== 'number') {
-                throw new Error(`Expected number value for pattern attribute '${key}', got ${typeof value}`);
+            if (value === undefined) {
+                continue;
             }
 
             const menuItemId = parseInt(key, 10);
-
-            if (isNaN(menuItemId)) {
-                throw new Error(`Pattern attribute key '${key}' is not a valid menu item id`);
-            }
-
             const menuItem = this.activePatternMenuItems.find(item => item.Id === menuItemId);
 
             if (!menuItem) {
@@ -186,26 +175,21 @@ export default class Zc95Device extends PeripheralDevice<Zc95Protocol, Zc95Attri
         }
     }
 
-    private async setAttributePowerChannels(incoming: Record<string, unknown>): Promise<void> {
+    private async setAttributePowerChannels(incoming: PowerChannelsUpdate): Promise<void> {
         const attrs = this.getStartedAttributes();
 
         if (!Zc95Device.hasPowerChannels(attrs)) {
             throw new Error('Power channels are not yet available (waiting for first PowerStatus message)');
         }
 
-        // Merge incoming values with current state, validating each channel key
         const merged = { ...attrs.powerChannels };
 
-        for (const [key, val] of Object.entries(incoming)) {
-            if (!Zc95Device.isPowerChannelKey(key)) {
-                throw new Error(`Invalid power channel key '${key}'`);
-            }
+        for (const key of Zc95Device.powerChannelKeys) {
+            const value = incoming[key];
 
-            if (typeof val !== 'number') {
-                throw new Error(`Expected number value for power channel '${key}', got ${typeof val}`);
+            if (value !== undefined) {
+                merged[key] = value;
             }
-
-            merged[key] = val;
         }
 
         const message = this.msgFactory.createSetPower(
@@ -365,7 +349,7 @@ export default class Zc95Device extends PeripheralDevice<Zc95Protocol, Zc95Attri
     }
 
     private static isPowerChannelKey(key: string): key is PowerChannelKey {
-        return ['1', '2', '3', '4'].includes(key);
+        return Zc95Device.powerChannelKeys.some(channelKey => channelKey === key);
     }
 
     private static isPowerStatusMessage(msg: MsgResponse): msg is PowerStatusMsgResponse {
