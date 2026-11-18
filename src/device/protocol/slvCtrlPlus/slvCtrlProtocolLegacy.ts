@@ -1,7 +1,7 @@
 import { Type } from '@sinclair/typebox';
 import type { TProperties, TSchema } from '@sinclair/typebox';
 import type { DeviceAttributeValues } from '../../device.js';
-import { rangeProperty, intProperty, floatProperty, boolProperty, strProperty, readOnlyProperty } from '../../attribute/attributeSchema.js';
+import { rangeProperty, listProperty, intProperty, floatProperty, boolProperty, strProperty, readOnlyProperty } from '../../attribute/attributeSchema.js';
 import type {
     KeyValuePairs, Result,
     SlvCtrlProtocolMessage,
@@ -136,6 +136,15 @@ export default class SlvCtrlProtocolLegacy extends SlvCtrlProtocol
 
         // Legacy protocol: remaining patterns are pipe-separated string lists
         const resultList = value.split('|');
+
+        if (resultList.length > 1) {
+            return {
+                property: listProperty(strProperty({ label: name, ...modifierKeywords }), {
+                    choices: resultList.map(v => ({ value: v, label: v })),
+                }),
+                initialValue: undefined,
+            };
+        }
 
         if (resultList.length > 0) {
             return {

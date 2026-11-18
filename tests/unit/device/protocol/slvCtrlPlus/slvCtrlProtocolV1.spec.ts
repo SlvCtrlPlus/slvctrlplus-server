@@ -89,9 +89,14 @@ describe('slvCtrlProtocolV1', () => {
         expect(props['levelA']?.readOnly).toBeUndefined();
         expect(result.data.levelA).toBeUndefined();
 
-        // levelB: rw[str(foo|bar|baz)] (string list → strProperty)
+        // levelB: rw[str(foo|bar|baz)] (string list → strProperty with oneOf)
         expect(props['levelB']?.[Kind]).toBe('String');
         expect(props['levelB']?.readOnly).toBeUndefined();
+        expect(props['levelB']?.oneOf).toStrictEqual([
+            { const: 'foo', 'x-label': 'foo' },
+            { const: 'bar', 'x-label': 'bar' },
+            { const: 'baz', 'x-label': 'baz' },
+        ]);
         expect(result.data.levelB).toBeUndefined();
 
         // levelC: wo[str]

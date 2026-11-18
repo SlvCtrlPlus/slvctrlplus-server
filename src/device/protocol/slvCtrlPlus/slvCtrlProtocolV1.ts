@@ -118,7 +118,9 @@ export default class SlvCtrlProtocolV1 extends SlvCtrlProtocol
 
             if ('str' === listType) {
                 return {
-                    property: strProperty({ label: name, ...modifierKeywords }),
+                    property: listProperty(strProperty({ label: name, ...modifierKeywords }), {
+                        choices: items.map(v => ({ value: v, label: v })),
+                    }),
                     initialValue: undefined,
                 };
             }
