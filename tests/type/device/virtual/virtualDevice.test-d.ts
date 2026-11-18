@@ -8,6 +8,8 @@ import type GenericVirtualDeviceLogicFactory from '../../../../src/device/protoc
 import type TtsVirtualDeviceLogic from '../../../../src/device/protocol/virtual/audio/ttsVirtualDeviceLogic.js';
 import type RandomGeneratorVirtualDeviceLogic from '../../../../src/device/protocol/virtual/randomGenerator/randomGeneratorVirtualDeviceLogic.js';
 import type DisplayVirtualDeviceLogic from '../../../../src/device/protocol/virtual/display/displayVirtualDeviceLogic.js';
+import type PiperVirtualDeviceLogic from '../../../../src/device/protocol/virtual/audio/piperVirtualDeviceLogic.js';
+import type { PiperVirtualDeviceConfig } from '../../../../src/device/protocol/virtual/audio/piperVirtualDeviceConfig.js';
 import type { TtsVirtualDeviceConfig } from '../../../../src/device/protocol/virtual/audio/ttsVirtualDeviceConfig.js';
 import type { RandomGeneratorVirtualDeviceConfig } from '../../../../src/device/protocol/virtual/randomGenerator/randomGeneratorVirtualDeviceConfig.js';
 import type { NoDeviceConfig } from '../../../../src/device/deviceConfig.js';
@@ -21,6 +23,7 @@ expectTypeOf<IsWidenedToTObject<ExtractSchema<RandomGeneratorVirtualDeviceLogic>
 expectTypeOf<ExtractConfig<TtsVirtualDeviceLogic>>().toEqualTypeOf<TtsVirtualDeviceConfig>();
 expectTypeOf<ExtractConfig<RandomGeneratorVirtualDeviceLogic>>().toEqualTypeOf<RandomGeneratorVirtualDeviceConfig>();
 expectTypeOf<ExtractConfig<DisplayVirtualDeviceLogic>>().toEqualTypeOf<NoDeviceConfig>();
+expectTypeOf<ExtractConfig<PiperVirtualDeviceLogic>>().toEqualTypeOf<PiperVirtualDeviceConfig>();
 
 // --- Attribute types flow through VirtualDevice<TLogic> ---
 declare const tts: VirtualDevice<TtsVirtualDeviceLogic>;
@@ -45,6 +48,16 @@ declare const randomGenerator: VirtualDevice<RandomGeneratorVirtualDeviceLogic>;
 expectTypeOf(randomGenerator.getDeviceData().value).toEqualTypeOf<number>();
 // @ts-expect-error read-only attributes can't be written by clients
 void randomGenerator.updateDeviceData({ value: 3 });
+
+// Piper shares attribute names with TTS, but is a distinct attribute set
+declare const piper: VirtualDevice<PiperVirtualDeviceLogic>;
+expectTypeOf(piper.getDeviceData()).toEqualTypeOf<{ text?: string; queuing: boolean }>();
+// @ts-expect-error piper has no speaking attribute
+void piper.updateDeviceData({ speaking: true });
+
+declare const display: VirtualDevice<DisplayVirtualDeviceLogic>;
+expectTypeOf(display.getDeviceData()).toEqualTypeOf<{ content: string }>();
+void display.updateDeviceData({ content: 'hello' });
 
 // --- The generic logic factory infers the concrete logic and its config ---
 declare const logger: Logger;
