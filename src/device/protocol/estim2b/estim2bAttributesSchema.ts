@@ -52,7 +52,7 @@ export const estim2bAttributesSchema = (pulse: PulseConfig) => {
             ...leadingProperties,
             pulseFrequency: pulseProperty(pulse.pulseFrequencyLabel),
             ...trailingProperties,
-        });
+        }, { additionalProperties: false });
     }
 
     return Type.Object({
@@ -60,7 +60,7 @@ export const estim2bAttributesSchema = (pulse: PulseConfig) => {
         pulseFrequency: pulseProperty(pulse.pulseFrequencyLabel),
         pulsePwm: pulseProperty(pulse.pulsePwmLabel),
         ...trailingProperties,
-    });
+    }, { additionalProperties: false });
 };
 
 export type EStim2bAttributesSchema = ReturnType<typeof estim2bAttributesSchema>;
