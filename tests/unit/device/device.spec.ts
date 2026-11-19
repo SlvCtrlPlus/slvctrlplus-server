@@ -4,7 +4,7 @@ import { mock } from 'vitest-mock-extended';
 import type { MockProxy } from 'vitest-mock-extended';
 import { Type } from '@sinclair/typebox';
 import type { TSchema } from '@sinclair/typebox';
-import Device, { applyDeviceDataHandlers } from '../../../src/device/device.js';
+import Device, { applyDeviceDataHandlers, DeviceEvent } from '../../../src/device/device.js';
 import type { DeviceAttributeValues, DeviceDataApplyError, DeviceDataUpdate, DeviceSchema } from '../../../src/device/device.js';
 import DeviceDataValidationError from '../../../src/device/deviceDataValidationError.js';
 import DeviceState from '../../../src/device/deviceState.js';
@@ -50,6 +50,8 @@ class SchemaTestDevice extends Device<DeviceSchema> {
         this.updateAttributesSchema(schema);
     }
 
+    public readonly closed = vi.fn<() => Promise<void>>(async () => Promise.resolve());
+
     public markAsFailed(): void {
         this.state = DeviceState.error;
     }
@@ -58,6 +60,10 @@ class SchemaTestDevice extends Device<DeviceSchema> {
         await this.applied(update);
 
         return [];
+    }
+
+    protected override async doClose(): Promise<void> {
+        await this.closed();
     }
 }
 
@@ -182,8 +188,51 @@ describe('Device', () => {
             first.resolve();
             await update;
 
-            expect([DeviceState.closing, DeviceState.closed]).toContain(device.getState);
+            expect(device.getState).toBe(DeviceState.closing);
             await close;
+            expect(device.getState).toBe(DeviceState.closed);
+        });
+
+        it('closes the device only after the running update is done', async () => {
+            const device = new SchemaTestDevice(schema, { level: 1 });
+            const first = deferred();
+            device.applied.mockReturnValueOnce(first.promise);
+            const events: string[] = [];
+            device.on(DeviceEvent.deviceRefreshed, () => events.push('refreshed'));
+            device.on(DeviceEvent.deviceDisconnected, () => events.push('disconnected'));
+
+            const update = device.updateDeviceData({ level: 2 });
+            await vi.waitFor(() => expect(device.applied).toHaveBeenCalledTimes(1));
+            const close = device.close();
+            await Promise.resolve();
+
+            expect(device.closed).not.toHaveBeenCalled();
+
+            first.resolve();
+            await Promise.all([update, close]);
+
+            expect(device.closed).toHaveBeenCalledOnce();
+            expect(events).toStrictEqual(['refreshed', 'disconnected']);
+        });
+
+        it('rejects all queued updates without applying them when closed', async () => {
+            const device = new SchemaTestDevice(schema, { level: 1 });
+            const first = deferred();
+            device.applied.mockReturnValueOnce(first.promise);
+
+            const running = device.updateDeviceData({ level: 2 });
+            const queued = [3, 4, 5].map(async level => device.updateDeviceData({ level }));
+            await vi.waitFor(() => expect(device.applied).toHaveBeenCalledTimes(1));
+            const close = device.close();
+            first.resolve();
+
+            await running;
+            const results = await Promise.allSettled(queued);
+            await close;
+
+            expect(results.map(result => result.status)).toStrictEqual(['rejected', 'rejected', 'rejected']);
+            expect(device.applied).toHaveBeenCalledOnce();
+            expect(device.closed).toHaveBeenCalledOnce();
         });
 
         it('rejects updates whose turn comes after the device was closed', async () => {

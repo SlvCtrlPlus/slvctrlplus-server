@@ -277,8 +277,10 @@ export default abstract class Device<
             return this.closePromise;
         }
 
+        // closing right away, so updates still waiting in the queue are rejected without being applied
         this.state = DeviceState.closing;
-        this.closePromise = this.performClose();
+        this.closePromise = this.updateQueue.then(async () => this.performClose());
+        this.updateQueue = this.closePromise.catch(() => undefined);
 
         return this.closePromise;
     }

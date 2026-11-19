@@ -1,6 +1,6 @@
 import { Exclude } from 'class-transformer';
 import type EventEmitter from 'events';
-import type { DeviceDataApplyError, DeviceDataUpdate, DeviceInfo } from '../../device.js';
+import type { DeviceDataApplyError, DeviceDataUpdate, DeviceDataUpdateResult, DeviceInfo } from '../../device.js';
 import { applyDeviceDataHandlers, DeviceEvent } from '../../device.js';
 import type { NoDeviceConfig } from '../../deviceConfig.js';
 import type { Peripheral } from '@stoprocent/noble';
@@ -45,6 +45,8 @@ export default class AiroticDevice extends BleDevice<AiroticAttributesSchema, Ai
 
     private breathTimeoutHandle: ReturnType<typeof setTimeout> | null = null;
 
+    private rebootRequested = false;
+
     public constructor(
         deviceInfo: DeviceInfo,
         peripheral: Peripheral,
@@ -75,6 +77,18 @@ export default class AiroticDevice extends BleDevice<AiroticAttributesSchema, Ai
         await this.transport.close();
     }
 
+    public override async updateDeviceData(
+        update: DeviceDataUpdate<AiroticAttributesSchema>,
+    ): Promise<DeviceDataUpdateResult<AiroticAttributeValues>> {
+        const result = await super.updateDeviceData(update);
+
+        if (this.rebootRequested) {
+            await this.close();
+        }
+
+        return result;
+    }
+
     protected override async applyDeviceData(update: DeviceDataUpdate<AiroticAttributesSchema>): Promise<DeviceDataApplyError[]> {
         return applyDeviceDataHandlers(update, {
             restColor: async color => {
@@ -101,7 +115,7 @@ export default class AiroticDevice extends BleDevice<AiroticAttributesSchema, Ai
 
                 await this.messageResponseHandler.send(AiroticProtocol.createRebootMessage());
                 await sleep(SLEEP_BETWEEN_COMMANDS_MS);
-                await this.close();
+                this.rebootRequested = true;
             },
         });
     }

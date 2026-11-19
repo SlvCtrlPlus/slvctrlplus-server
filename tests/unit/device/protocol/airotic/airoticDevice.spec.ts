@@ -10,6 +10,7 @@ import MessageResponseHandler from '../../../../../src/device/protocol/messageRe
 import Logger from '../../../../../src/logging/Logger.js';
 import BleUartDeviceTransport from '../../../../../src/device/transport/bleDeviceTransport.js';
 import { DeviceEvent } from '../../../../../src/device/device.js';
+import DeviceState from '../../../../../src/device/deviceState.js';
 import airoticAttributesSchema from '../../../../../src/device/protocol/airotic/airoticAttributesSchema.js';
 import type { AiroticAttributeValues } from '../../../../../src/device/protocol/airotic/airoticAttributesSchema.js';
 import type JsonSchemaValidatorFactory from '../../../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
@@ -153,12 +154,34 @@ describe('AiroticDevice', () => {
             expect(closeSpy).toHaveBeenCalled();
         });
 
+        it('closes the device after the reboot update is done', async () => {
+            const device = createDevice();
+            const events: string[] = [];
+            device.on(DeviceEvent.deviceRefreshed, () => events.push('refreshed'));
+            device.on(DeviceEvent.deviceDisconnected, () => events.push('disconnected'));
+
+            await device.updateDeviceData({ reboot: true });
+
+            expect(device.getState).toBe(DeviceState.closed);
+            expect(mockTransport.close).toHaveBeenCalledOnce();
+            expect(events).toStrictEqual(['refreshed', 'disconnected']);
+        });
+
         it('does not send any message when value is false', async () => {
             const device = createDevice();
 
             await device.updateDeviceData({ reboot: false });
 
             expect(mockHandler.send).not.toHaveBeenCalled();
+        });
+
+        it('does not close the device when value is false', async () => {
+            const device = createDevice();
+
+            await device.updateDeviceData({ reboot: false });
+
+            expect(device.getState).not.toBe(DeviceState.closed);
+            expect(mockTransport.close).not.toHaveBeenCalled();
         });
     });
 
