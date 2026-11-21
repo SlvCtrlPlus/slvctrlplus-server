@@ -52,6 +52,8 @@ class SchemaTestDevice extends Device<DeviceSchema> {
 
     public readonly closed = vi.fn<() => Promise<void>>(async () => Promise.resolve());
 
+    public readonly refreshed = vi.fn<() => Promise<void>>(async () => Promise.resolve());
+
     public markAsFailed(): void {
         this.state = DeviceState.error;
     }
@@ -64,6 +66,10 @@ class SchemaTestDevice extends Device<DeviceSchema> {
 
     protected override async doClose(): Promise<void> {
         await this.closed();
+    }
+
+    protected override async doRefresh(): Promise<void> {
+        await this.refreshed();
     }
 }
 
@@ -249,6 +255,41 @@ describe('Device', () => {
             await firstUpdate;
             await expect(secondUpdate).rejects.toThrow('Cannot update device as it is closed or closing');
             expect(device.applied).toHaveBeenCalledTimes(1);
+            await close;
+        });
+
+        it('applies an update started during a refresh only after the refresh is done', async () => {
+            const device = new SchemaTestDevice(schema, { level: 1 });
+            const refresh = deferred();
+            device.refreshed.mockReturnValueOnce(refresh.promise);
+
+            const refreshing = device.refresh();
+            await vi.waitFor(() => expect(device.refreshed).toHaveBeenCalledTimes(1));
+            const update = device.updateDeviceData({ level: 2 });
+            await Promise.resolve();
+
+            expect(device.applied).not.toHaveBeenCalled();
+
+            refresh.resolve();
+            await Promise.all([refreshing, update]);
+
+            expect(device.applied).toHaveBeenCalledWith({ level: 2 });
+        });
+
+        it('rejects refreshes whose turn comes after the device was closed', async () => {
+            const device = new SchemaTestDevice(schema, { level: 1 });
+            const first = deferred();
+            device.applied.mockReturnValueOnce(first.promise);
+
+            const update = device.updateDeviceData({ level: 2 });
+            const refreshing = device.refresh();
+            await vi.waitFor(() => expect(device.applied).toHaveBeenCalledTimes(1));
+            const close = device.close();
+            first.resolve();
+
+            await update;
+            await expect(refreshing).rejects.toThrow('Cannot refresh device as it is closed or closing');
+            expect(device.refreshed).not.toHaveBeenCalled();
             await close;
         });
     });

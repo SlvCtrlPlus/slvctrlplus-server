@@ -65,7 +65,7 @@ describe('AiroticDevice', () => {
     }
 
     beforeEach(() => {
-        vi.useFakeTimers();
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
 
         mockPeripheral = mock<Peripheral>();
         mockTransport = mock<BleUartDeviceTransport>();

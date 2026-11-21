@@ -74,7 +74,7 @@ describe('BleDevice', () => {
     }
 
     beforeEach(() => {
-        vi.useFakeTimers();
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
 
         mockPeripheral = mock<Peripheral>();
         mockLogger = mock<Logger>();

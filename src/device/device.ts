@@ -11,6 +11,7 @@ import type { Static, TObject, TProperties, TReadonly, TSchema, TUnion } from '@
 import type JsonSchemaValidatorFactory from '../schemaValidation/JsonSchemaValidatorFactory.js';
 import type JsonSchemaValidator from '../schemaValidation/JsonSchemaValidator.js';
 import DeviceDataValidationError from './deviceDataValidationError.js';
+import { SequentialTaskQueue } from '@timesplinter/sequential-task-queue';
 
 /** Flat key→value map for device attribute state. */
 export type DeviceAttributeValues = Record<string, unknown>;
@@ -197,8 +198,8 @@ export default abstract class Device<
 
     private closePromise?: Promise<void>;
 
-    /** Settles when the last queued update is done, so updates of this device run one after the other. */
-    private updateQueue: Promise<unknown> = Promise.resolve();
+    /** Runs updates, refreshes and the close of this device one after the other. */
+    private readonly operationQueue: SequentialTaskQueue = new SequentialTaskQueue();
 
     private readonly eventEmitter: EventEmitter;
 
@@ -253,13 +254,7 @@ export default abstract class Device<
 
     public async refresh(): Promise<void>
     {
-        if (this.state === DeviceState.closed || this.state === DeviceState.closing) {
-            throw new Error('Cannot refresh device as it is closed or closing');
-        }
-
-        await this.doRefresh();
-
-        this.updateLastRefresh();
+        return this.operationQueue.push(async () => this.performRefresh());
     }
 
     public getDeviceData(): Static<TAttributesSchema> {
@@ -277,10 +272,9 @@ export default abstract class Device<
             return this.closePromise;
         }
 
-        // closing right away, so updates still waiting in the queue are rejected without being applied
+        // closing right away, so updates and refreshes still waiting in the queue are rejected without being applied
         this.state = DeviceState.closing;
-        this.closePromise = this.updateQueue.then(async () => this.performClose());
-        this.updateQueue = this.closePromise.catch(() => undefined);
+        this.closePromise = this.operationQueue.push(async () => this.performClose());
 
         return this.closePromise;
     }
@@ -299,10 +293,7 @@ export default abstract class Device<
      * @throws Error if the device is closing or closed when the update's turn comes.
      */
     public async updateDeviceData(update: DeviceDataUpdate<TAttributesSchema>): Promise<DeviceDataUpdateResult<Static<TAttributesSchema>>> {
-        const result = this.updateQueue.then(async () => this.performUpdate(update));
-        this.updateQueue = result.catch(() => undefined);
-
-        return result;
+        return this.operationQueue.push(async () => this.performUpdate(update));
     }
 
     /**
@@ -381,6 +372,16 @@ export default abstract class Device<
      * Implementations should collect per-group errors rather than throwing.
      */
     protected abstract applyDeviceData(update: DeviceDataUpdate<TAttributesSchema>): Promise<DeviceDataApplyError[]>;
+
+    private async performRefresh(): Promise<void> {
+        if (this.state === DeviceState.closed || this.state === DeviceState.closing) {
+            throw new Error('Cannot refresh device as it is closed or closing');
+        }
+
+        await this.doRefresh();
+
+        this.updateLastRefresh();
+    }
 
     private async performUpdate(update: DeviceDataUpdate<TAttributesSchema>): Promise<DeviceDataUpdateResult<Static<TAttributesSchema>>> {
         if (this.state === DeviceState.closed || this.state === DeviceState.closing) {
