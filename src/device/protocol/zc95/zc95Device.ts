@@ -227,6 +227,10 @@ export default class Zc95Device extends PeripheralDevice<Zc95Protocol, Zc95Attri
             );
             const patternDetails = await this.messageResponseHandler.send(patternDetailsMessage);
 
+            const previousData = this.data;
+            const previousMenuItems = this.activePatternMenuItems;
+            const previousPowerChannelState = this.powerChannelState;
+
             this.activePatternMenuItems = patternDetails.MenuItems;
 
             // Build started state — no powerChannels yet (seeded on first PowerStatus)
@@ -235,6 +239,7 @@ export default class Zc95Device extends PeripheralDevice<Zc95Protocol, Zc95Attri
                 patternAttributes[String(menuItem.Id)] = menuItem.Default;
             }
 
+            // Switched to started before sending PatternStart, as the device sends the first PowerStatus right after the ack
             this.data = {
                 activePattern: this.data.activePattern,
                 patternStarted: true,
@@ -244,10 +249,19 @@ export default class Zc95Device extends PeripheralDevice<Zc95Protocol, Zc95Attri
             this.powerChannelState = [];
             this.rebuildSchema();
 
-            const patternStartMessage = this.msgFactory.createPatternStart(
-                this.data.activePattern,
-            );
-            Zc95Device.assertOkResponse(await this.messageResponseHandler.send(patternStartMessage));
+            try {
+                const patternStartMessage = this.msgFactory.createPatternStart(
+                    this.data.activePattern,
+                );
+                Zc95Device.assertOkResponse(await this.messageResponseHandler.send(patternStartMessage));
+            } catch (e: unknown) {
+                this.data = previousData;
+                this.activePatternMenuItems = previousMenuItems;
+                this.powerChannelState = previousPowerChannelState;
+                this.rebuildSchema();
+
+                throw e;
+            }
         } else {
             const patternStopMessage = this.msgFactory.createPatternStop();
             Zc95Device.assertOkResponse(await this.messageResponseHandler.send(patternStopMessage));

@@ -360,6 +360,40 @@ describe('Zc95Device', () => {
                 expect(result.errors[0]?.message).toContain('Device response is not OK');
             });
 
+            it('stays stopped when the PatternStart response is not OK, so the start can be retried', async () => {
+                const patternDetailsResponse: PatternDetailsMsgResponse = {
+                    Type: 'PatternDetail',
+                    MsgId: 1,
+                    Result: 'OK',
+                    Name: 'Pattern A',
+                    Id: 0,
+                    ButtonA: '',
+                    MenuItems: [],
+                };
+
+                mockMsgFactory.createGetPatternDetails.mockReturnValue(fakeMsgId);
+                mockMsgFactory.createPatternStart.mockReturnValue(fakeMsgId);
+                mockMsgHandler.send
+                    .mockResolvedValueOnce(patternDetailsResponse)
+                    .mockResolvedValueOnce(errorResponse)
+                    .mockResolvedValueOnce(patternDetailsResponse)
+                    .mockResolvedValueOnce(okResponse);
+
+                const device = createDevice({
+                    attributes: { activePattern: 0, patternStarted: false },
+                });
+
+                await device.updateDeviceData({ patternStarted: true });
+
+                expect(device.getDeviceData()).toStrictEqual({ activePattern: 0, patternStarted: false });
+
+                const result = await device.updateDeviceData({ patternStarted: true });
+
+                expect(result.errors).toHaveLength(0);
+                expect(mockMsgFactory.createPatternStart).toHaveBeenCalledTimes(2);
+                expect(device.getDeviceData().patternStarted).toBe(true);
+            });
+
             it('collects error when the PatternStop response is not OK', async () => {
                 mockMsgFactory.createPatternStop.mockReturnValue(fakeMsgId);
                 mockMsgHandler.send.mockResolvedValue(errorResponse);
