@@ -97,6 +97,15 @@ describe('EStim2bProtocol', () => {
             expect(result.error.type).toStrictEqual('invalid_frame');
         });
 
+        it('returns error when the mode is not supported', () => {
+            const raw = makeValidRawResponse({ currentMode: 14 });
+
+            const result = protocol.decode(Buffer.from(raw));
+
+            expectToBeErrorDecodeResult(result);
+            expect(result.error.type).toStrictEqual('invalid_frame');
+        });
+
         it('returns error when channelsJoined is not 0 or 1', () => {
             const raw = makeValidRawResponse({ channelsJoinedRaw: 2 });
 
@@ -124,16 +133,20 @@ describe('EStim2bProtocol', () => {
             expect(protocol.createSetModeCommand(EStim2bMode.bounce)).toStrictEqual('M1');
         });
 
+        it('accepts the highest supported mode', () => {
+            expect(protocol.createSetModeCommand(EStim2bMode.training)).toStrictEqual('M13');
+        });
+
         it('throws when mode is out of range', () => {
-            expect(() => protocol.createSetModeCommand(17)).toThrow('Mode must be an integer between 0 and 16');
+            expect(() => protocol.createSetModeCommand(14)).toThrow('Mode must be an integer between 0 and 13');
         });
 
         it('throws when mode is negative', () => {
-            expect(() => protocol.createSetModeCommand(-1)).toThrow('Mode must be an integer between 0 and 16');
+            expect(() => protocol.createSetModeCommand(-1)).toThrow('Mode must be an integer between 0 and 13');
         });
 
         it('throws for non-integer values', () => {
-            expect(() => protocol.createSetModeCommand(1.5)).toThrow('Mode must be an integer between 0 and 16');
+            expect(() => protocol.createSetModeCommand(1.5)).toThrow('Mode must be an integer between 0 and 13');
         });
     });
 

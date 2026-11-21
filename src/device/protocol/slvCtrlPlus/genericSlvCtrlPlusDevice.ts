@@ -76,7 +76,7 @@ export default class GenericSlvCtrlPlusDevice extends SlvCtrlPlusDevice
 
                 // Write-only attributes are not part of the device data
                 if ('value' in response.data && true !== this.dataSchema.properties[key]?.writeOnly) {
-                    this.data[key] = this.parseResponseValue(key, response.data.value);
+                    this.storeResponseValueInDeviceData(key, response.data.value);
                 }
             } catch (e: unknown) {
                 errors.push({ path: `/${key}`, message: e instanceof Error ? e.message : String(e) });
@@ -94,14 +94,31 @@ export default class GenericSlvCtrlPlusDevice extends SlvCtrlPlusDevice
                 continue;
             }
 
-            this.data[attrKey] = '' !== rawValue ? this.parseResponseValue(attrKey, rawValue) : undefined;
+            if ('' === rawValue) {
+                this.data[attrKey] = undefined;
+                continue;
+            }
+
+            this.storeResponseValueInDeviceData(attrKey, rawValue);
         }
+    }
+
+    private storeResponseValueInDeviceData(key: string, raw: string): void {
+        const value = this.parseResponseValue(key, raw);
+
+        if (undefined === value) {
+            this.logger.warn(`Ignoring invalid value '${raw}' reported for attribute '${key}'`);
+            return;
+        }
+
+        this.data[key] = value;
     }
 
     /**
      * Parse a string value from the protocol response into a typed value.
      * Uses the schema to determine the expected type for the given key.
      * Falls back to generic parsing (number → string) when no schema info is available.
+     * Returns undefined if the value doesn't match the expected type.
      */
     private parseResponseValue(key: string, raw: string): unknown {
         const propertySchema = TypeGuard.IsObject(this.dataSchema)
@@ -115,7 +132,8 @@ export default class GenericSlvCtrlPlusDevice extends SlvCtrlPlusDevice
                 case 'integer':
                 case 'number': {
                     const num = Number(raw);
-                    return Number.isNaN(num) ? raw : num;
+                    const valid = '' !== raw && !Number.isNaN(num) && ('number' === propertySchema.type || Number.isInteger(num));
+                    return valid ? num : undefined;
                 }
                 case 'string':
                     return raw;

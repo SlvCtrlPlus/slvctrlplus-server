@@ -42,10 +42,10 @@ describe('zc95AttributesSchema', () => {
         ],
         activePatternMenuItems: [minMaxMenuItem, multiChoiceMenuItem],
         powerChannels: [
-            { channel: Zc95DevicePowerChannelIndex.One, maxOutputPower: 85 },
-            { channel: Zc95DevicePowerChannelIndex.Two, maxOutputPower: 85 },
-            { channel: Zc95DevicePowerChannelIndex.Three, maxOutputPower: 85 },
-            { channel: Zc95DevicePowerChannelIndex.Four, maxOutputPower: 85 },
+            { channel: Zc95DevicePowerChannelIndex.One, powerLimit: 85 },
+            { channel: Zc95DevicePowerChannelIndex.Two, powerLimit: 85 },
+            { channel: Zc95DevicePowerChannelIndex.Three, powerLimit: 85 },
+            { channel: Zc95DevicePowerChannelIndex.Four, powerLimit: 85 },
         ],
     });
 

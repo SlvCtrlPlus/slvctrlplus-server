@@ -43,7 +43,7 @@ const patternAttributeProperties = (menuItems: (MinMaxMenuItem | MultiChoiceMenu
 export type Zc95SchemaInput = {
     patterns: PatternDetail[];
     activePatternMenuItems: (MinMaxMenuItem | MultiChoiceMenuItem)[];
-    powerChannels: { channel: Zc95DevicePowerChannelIndex, maxOutputPower: number }[];
+    powerChannels: { channel: Zc95DevicePowerChannelIndex, powerLimit: number }[];
 };
 
 /**
@@ -56,8 +56,8 @@ export type Zc95SchemaInput = {
  *
  * `Static<>` on the return type gives a proper TS discriminated union — no hand-written types needed.
  */
-const findMaxPower = (channels: Zc95SchemaInput['powerChannels'], index: Zc95DevicePowerChannelIndex): number =>
-    channels.find(c => c.channel === index)?.maxOutputPower ?? 0;
+const findPowerLimit = (channels: Zc95SchemaInput['powerChannels'], index: Zc95DevicePowerChannelIndex): number =>
+    channels.find(c => c.channel === index)?.powerLimit ?? 0;
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type, @typescript-eslint/explicit-module-boundary-types -- return type must be inferred so Static<ReturnType<...>> derives the full discriminated union
 export const zc95AttributesSchema = (input: Zc95SchemaInput) => {
@@ -73,10 +73,10 @@ export const zc95AttributesSchema = (input: Zc95SchemaInput) => {
     const hasPowerChannels = input.powerChannels.length > 0;
 
     const powerChannelsSchema = Type.Object({
-        [One]: rangeProperty(intProperty({ label: 'Channel 1', default: 0 }), { min: 0, max: findMaxPower(input.powerChannels, One), incrementStep: 1 }),
-        [Two]: rangeProperty(intProperty({ label: 'Channel 2', default: 0 }), { min: 0, max: findMaxPower(input.powerChannels, Two), incrementStep: 1 }),
-        [Three]: rangeProperty(intProperty({ label: 'Channel 3', default: 0 }), { min: 0, max: findMaxPower(input.powerChannels, Three), incrementStep: 1 }),
-        [Four]: rangeProperty(intProperty({ label: 'Channel 4', default: 0 }), { min: 0, max: findMaxPower(input.powerChannels, Four), incrementStep: 1 }),
+        [One]: rangeProperty(intProperty({ label: 'Channel 1', default: 0 }), { min: 0, max: findPowerLimit(input.powerChannels, One), incrementStep: 1 }),
+        [Two]: rangeProperty(intProperty({ label: 'Channel 2', default: 0 }), { min: 0, max: findPowerLimit(input.powerChannels, Two), incrementStep: 1 }),
+        [Three]: rangeProperty(intProperty({ label: 'Channel 3', default: 0 }), { min: 0, max: findPowerLimit(input.powerChannels, Three), incrementStep: 1 }),
+        [Four]: rangeProperty(intProperty({ label: 'Channel 4', default: 0 }), { min: 0, max: findPowerLimit(input.powerChannels, Four), incrementStep: 1 }),
     }, { additionalProperties: false });
 
     const patternAttributesSchema = Type.Object(

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { Type } from '@sinclair/typebox';
 import GenericSlvCtrlPlusDevice from '../../../../../src/device/protocol/slvCtrlPlus/genericSlvCtrlPlusDevice.js';
-import { boolProperty, strProperty, writeOnlyProperty } from '../../../../../src/device/attribute/attributeSchema.js';
+import { boolProperty, intProperty, strProperty, writeOnlyProperty } from '../../../../../src/device/attribute/attributeSchema.js';
 import SlvCtrlProtocol from '../../../../../src/device/protocol/slvCtrlPlus/slvCtrlProtocol.js';
 import DeviceBidirectionalTransport from '../../../../../src/device/transport/deviceBidirectionalTransport.js';
 import { matchStrictlyEqual } from '../../../helper/matchers.js';
@@ -39,6 +39,8 @@ describe('GenericSlvCtrlPlusDevice', () => {
         const model = 'et312';
         const protocolVersion = 10000;
         const provider = 'dummy';
+        const logger = mock<Logger>();
+        logger.child.mockReturnValue(mock<Logger>());
 
         return new GenericSlvCtrlPlusDevice(
             {
@@ -57,7 +59,7 @@ describe('GenericSlvCtrlPlusDevice', () => {
             data,
             createMockValidatorFactory(),
             mock<EventEmitter>(),
-            mock<Logger>(),
+            logger,
         );
     }
 
@@ -283,6 +285,47 @@ describe('GenericSlvCtrlPlusDevice', () => {
         // Assert
         const data = device.getDeviceData();
         expect(data.bool).toBeUndefined();
+    });
+
+    it.each([
+        { name: 'non-numeric', raw: 'abc' },
+        { name: 'non-integer', raw: '1.5' },
+    ])('keeps the previous value when the device reports a $name value for an integer attribute', async ({ raw }) => {
+
+        // Arrange
+        const mockProtocol = mock<SlvCtrlProtocol>();
+        const mockTransport = mock<DeviceBidirectionalTransport>();
+
+        const schema = Type.Object({
+            level: intProperty({ label: 'Level' }),
+        });
+        const device = createDevice(schema, { level: 5 }, mockProtocol, mockTransport);
+
+        const statusCommand = { command: 'status', args: [] };
+        const rawStatusCommand = 'status';
+        const rawStatusResponse = 'status;;status:ok';
+
+        mockProtocol.encode
+            .calledWith(matchStrictlyEqual(statusCommand))
+            .mockReturnValue(Buffer.from(rawStatusCommand));
+        mockTransport.sendAndAwaitReceive
+            .calledWith(matchStrictlyEqual(Buffer.from(rawStatusCommand)))
+            .mockResolvedValue(Buffer.from(rawStatusResponse));
+        mockProtocol.decode
+            .calledWith(matchStrictlyEqual(Buffer.from(rawStatusResponse)))
+            .mockReturnValue({
+                message: {
+                    command: rawStatusCommand,
+                    data: { level: raw },
+                    result: { status: 'ok' },
+                }
+            });
+
+        // Act
+        await device.refresh();
+
+        // Assert
+        expect(device.getDeviceData().level).toStrictEqual(5);
     });
 
     it('ignores unknown attributes in refresh response', async () => {

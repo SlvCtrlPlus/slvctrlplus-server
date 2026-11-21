@@ -42,10 +42,10 @@ describe('Zc95Device', () => {
     ];
 
     const defaultPowerChannels: PowerChannelState[] = [
-        { channel: Zc95DevicePowerChannelIndex.One, maxOutputPower: 100 },
-        { channel: Zc95DevicePowerChannelIndex.Two, maxOutputPower: 100 },
-        { channel: Zc95DevicePowerChannelIndex.Three, maxOutputPower: 100 },
-        { channel: Zc95DevicePowerChannelIndex.Four, maxOutputPower: 100 },
+        { channel: Zc95DevicePowerChannelIndex.One, powerLimit: 100 },
+        { channel: Zc95DevicePowerChannelIndex.Two, powerLimit: 100 },
+        { channel: Zc95DevicePowerChannelIndex.Three, powerLimit: 100 },
+        { channel: Zc95DevicePowerChannelIndex.Four, powerLimit: 100 },
     ];
 
     type CreateDeviceOverrides = {
@@ -101,7 +101,7 @@ describe('Zc95Device', () => {
                 powerChannels: { 1: 10, 2: 10, 3: 10, 4: 10 },
                 patternAttributes: {},
             },
-            powerChannelState: defaultPowerChannels,
+            powerChannelState: defaultPowerChannels.map(channel => ({ ...channel })),
         });
     }
 
@@ -571,6 +571,26 @@ describe('Zc95Device', () => {
             // value = floor(MaxOutputPower / 10)
             expect(pc['1']).toStrictEqual(50);
             expect(pc['2']).toStrictEqual(30);
+        });
+
+        it('caps the channel value at the power limit', async () => {
+            const inconsistentPowerStatusMsg: PowerStatusMsgResponse = {
+                ...powerStatusMsg,
+                Channels: [{ Channel: 1, OutputPower: 0, MaxOutputPower: 800, PowerLimit: 700 }],
+            };
+            mockProtocol.decode.mockReturnValue({ message: inconsistentPowerStatusMsg });
+
+            const device = createStartedDevice();
+
+            const onReceive = getOnReceiveCallback();
+            onReceive(buildPowerStatusBuffer(inconsistentPowerStatusMsg));
+
+            expect(getPowerChannels(device)['1']).toStrictEqual(70);
+
+            mockMsgHandler.send.mockResolvedValue(okResponse);
+            const result = await device.updateDeviceData({ powerChannels: { 2: 10 } });
+
+            expect(result.errors).toHaveLength(0);
         });
 
         it('rejects power channel values above the power limit', async () => {

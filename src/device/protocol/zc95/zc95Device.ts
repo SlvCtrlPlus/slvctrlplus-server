@@ -36,7 +36,7 @@ export type { Zc95AttributeValues } from './zc95AttributesSchema.js';
 
 export type PatternDetail = PatternsMsgResponse['Patterns'][number];
 
-export type PowerChannelState = { channel: Zc95DevicePowerChannelIndex, maxOutputPower: number };
+export type PowerChannelState = { channel: Zc95DevicePowerChannelIndex, powerLimit: number };
 
 /** Power channel keys as they appear in the nested `powerChannels` object. */
 type PowerChannelKey = '1' | '2' | '3' | '4';
@@ -292,23 +292,20 @@ export default class Zc95Device extends PeripheralDevice<Zc95Protocol, Zc95Attri
             }
 
             const channelKey = channelKeyStr;
-            const percentagePowerLimit = Math.floor(channel.PowerLimit / Zc95Device.powerScaleFactor);
+            const powerLimit = Math.floor(channel.PowerLimit / Zc95Device.powerScaleFactor);
+            const maxOutputPower = Math.floor(channel.MaxOutputPower / Zc95Device.powerScaleFactor);
 
-            if (currentAttrs.powerChannels[channelKey] > percentagePowerLimit) {
-                currentAttrs.powerChannels[channelKey] = percentagePowerLimit;
-            }
-
-            currentAttrs.powerChannels[channelKey] = Math.floor(channel.MaxOutputPower / Zc95Device.powerScaleFactor);
+            currentAttrs.powerChannels[channelKey] = Math.min(maxOutputPower, powerLimit);
 
             const channelState = this.powerChannelState.find(c => c.channel === channel.Channel);
 
             if (channelState) {
-                if (channelState.maxOutputPower !== percentagePowerLimit) {
-                    channelState.maxOutputPower = percentagePowerLimit;
+                if (channelState.powerLimit !== powerLimit) {
+                    channelState.powerLimit = powerLimit;
                     schemaChanged = true;
                 }
             } else {
-                this.powerChannelState.push({ channel: channel.Channel, maxOutputPower: percentagePowerLimit });
+                this.powerChannelState.push({ channel: channel.Channel, powerLimit });
                 schemaChanged = true;
             }
         }
