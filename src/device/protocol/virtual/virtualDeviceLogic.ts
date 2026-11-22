@@ -1,4 +1,4 @@
-import type { DeviceDataUpdate, DeviceSchema } from '../../device.js';
+import type { DeviceUpdate, DeviceSchema } from '../../device.js';
 import type { AnyDeviceConfig, NoDeviceConfig } from '../../deviceConfig.js';
 import type { Static, TObject } from '@sinclair/typebox';
 
@@ -50,9 +50,9 @@ export default abstract class VirtualDeviceLogic<
      * attributes override this, as those are not part of the data.
      */
     // eslint-disable-next-line @typescript-eslint/class-methods-use-this
-    public async applyDeviceData(
+    public async applyUpdate(
         data: Static<TAttributesSchema>,
-        update: DeviceDataUpdate<TAttributesSchema>,
+        update: DeviceUpdate<TAttributesSchema>,
     ): Promise<Static<TAttributesSchema>> {
         return Promise.resolve({ ...data, ...update });
     }

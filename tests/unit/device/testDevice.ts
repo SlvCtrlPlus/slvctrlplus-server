@@ -2,7 +2,7 @@ import { EventEmitter } from "events";
 import { mock } from 'vitest-mock-extended';
 import { Type } from '@sinclair/typebox';
 import Device from "../../../src/device/device.js";
-import type { DeviceDataApplyError, DeviceDataUpdate } from "../../../src/device/device.js";
+import type { DeviceUpdateError, DeviceUpdate } from "../../../src/device/device.js";
 import { DeviceId } from '../../../src/device/deviceId.js';
 import Logger from '../../../src/logging/Logger.js';
 import type JsonSchemaValidatorFactory from '../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
@@ -43,7 +43,7 @@ export default class TestDevice extends Device
         );
     }
 
-    protected override async applyDeviceData(_update: DeviceDataUpdate<TObject>): Promise<DeviceDataApplyError[]> {
+    protected override async applyUpdate(_update: DeviceUpdate<TObject>): Promise<DeviceUpdateError[]> {
         throw new Error("Method not implemented.");
     }
 }

@@ -1,7 +1,7 @@
 import { expectTypeOf } from 'vitest';
 import type Zc95Device from '../../../../src/device/protocol/zc95/zc95Device.js';
 import type { Zc95AttributeValues } from '../../../../src/device/protocol/zc95/zc95AttributesSchema.js';
-import type { DeviceDataUpdateResult } from '../../../../src/device/device.js';
+import type { DeviceUpdateResult } from '../../../../src/device/device.js';
 
 declare const device: Zc95Device;
 
@@ -16,7 +16,7 @@ if (data.patternStarted) {
 
 // --- updateDeviceData accepts updates of each branch ---
 expectTypeOf(device.updateDeviceData({ powerChannels: { 1: 50 } }))
-    .toEqualTypeOf<Promise<DeviceDataUpdateResult<Zc95AttributeValues>>>();
+    .toEqualTypeOf<Promise<DeviceUpdateResult<Zc95AttributeValues>>>();
 void device.updateDeviceData({ patternStarted: true, patternAttributes: { 5: 1 } });
 void device.updateDeviceData({ patternStarted: false });
 

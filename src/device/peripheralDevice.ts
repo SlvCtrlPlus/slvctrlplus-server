@@ -1,4 +1,4 @@
-import type { DeviceInfo, DeviceNotifications, DeviceSchema, NoDeviceNotifications, WithUntypedData } from './device.js';
+import type { DeviceInfo, DeviceNotifications, DeviceSchema, NoDeviceNotifications, WithAnyDeviceUpdate } from './device.js';
 import type { Static, TObject } from '@sinclair/typebox';
 import Device from './device.js';
 import type BidirectionalDeviceTransport from './transport/deviceBidirectionalTransport.js';
@@ -10,7 +10,7 @@ import type Logger from '../logging/Logger.js';
 import { logError } from '../util/error.js';
 import type JsonSchemaValidatorFactory from '../schemaValidation/JsonSchemaValidatorFactory.js';
 
-export type AnyPeripheralDevice = WithUntypedData<PeripheralDevice<AnyDeviceProtocol>>;
+export type AnyPeripheralDevice = WithAnyDeviceUpdate<PeripheralDevice<AnyDeviceProtocol>>;
 
 export default abstract class PeripheralDevice<
     TProtocol extends DeviceProtocol<AnyMessageWithResponse>,

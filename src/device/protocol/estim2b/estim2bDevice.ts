@@ -1,5 +1,5 @@
-import type { DeviceDataApplyError, DeviceDataUpdate, DeviceInfo } from '../../device.js';
-import { applyDeviceDataHandlers } from '../../device.js';
+import type { DeviceUpdateError, DeviceUpdate, DeviceInfo } from '../../device.js';
+import { applyUpdateHandlers } from '../../device.js';
 import type { Estim2bCommand, EStim2bStatus } from './estim2bProtocol.js';
 import type EStim2bProtocol from './estim2bProtocol.js';
 import { Exclude, Expose } from 'class-transformer';
@@ -72,8 +72,8 @@ export default class EStim2bDevice extends PeripheralDevice<EStim2bProtocol, ESt
         return EStim2bDevice.REFRESH_INTERVAL_MS;
     }
 
-    protected override async applyDeviceData(update: DeviceDataUpdate<EStim2bAttributesSchema>): Promise<DeviceDataApplyError[]> {
-        return applyDeviceDataHandlers(update, {
+    protected override async applyUpdate(update: DeviceUpdate<EStim2bAttributesSchema>): Promise<DeviceUpdateError[]> {
+        return applyUpdateHandlers(update, {
             mode: async mode => this.sendAndApplyStatus(this.protocol.createSetModeCommand(mode)),
             channelALevel: async level => this.sendAndApplyStatus(this.protocol.createSetPowerCommand('A', level)),
             channelBLevel: async level => this.sendAndApplyStatus(this.protocol.createSetPowerCommand('B', level)),

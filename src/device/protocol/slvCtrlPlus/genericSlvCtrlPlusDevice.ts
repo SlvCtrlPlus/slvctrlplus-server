@@ -1,6 +1,6 @@
 import { Exclude, Expose } from 'class-transformer';
 import SlvCtrlPlusDevice from './slvCtrlPlusDevice.js';
-import type { DeviceAttributeValues, DeviceDataApplyError, DeviceDataUpdate, DeviceInfo } from '../../device.js';
+import type { DeviceAttributeValues, DeviceUpdateError, DeviceUpdate, DeviceInfo } from '../../device.js';
 import type { TObject } from '@sinclair/typebox';
 import type SlvCtrlProtocol from './slvCtrlProtocol.js';
 import type DeviceBidirectionalTransport from '../../transport/deviceBidirectionalTransport.js';
@@ -60,8 +60,8 @@ export default class GenericSlvCtrlPlusDevice extends SlvCtrlPlusDevice
         return this.serialTimeout;
     }
 
-    protected override async applyDeviceData(update: DeviceDataUpdate<TObject>): Promise<DeviceDataApplyError[]> {
-        const errors: DeviceDataApplyError[] = [];
+    protected override async applyUpdate(update: DeviceUpdate<TObject>): Promise<DeviceUpdateError[]> {
+        const errors: DeviceUpdateError[] = [];
 
         for (const [key, value] of Object.entries(update)) {
             if (undefined === value || null === value) {

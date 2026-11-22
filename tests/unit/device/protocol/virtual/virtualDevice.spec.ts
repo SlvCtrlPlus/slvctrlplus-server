@@ -42,7 +42,7 @@ class TestVirtualDeviceLogic extends VirtualDeviceLogic<typeof testAttributesSch
 
 /** Counts the updates instead of applying them. */
 class CountingVirtualDeviceLogic extends TestVirtualDeviceLogic {
-    public override async applyDeviceData(data: TestAttributes): Promise<TestAttributes> {
+    public override async applyUpdate(data: TestAttributes): Promise<TestAttributes> {
         return Promise.resolve({ ...data, changes: data.changes + 1 });
     }
 
@@ -101,7 +101,7 @@ describe('VirtualDevice', () => {
 
     it('reports errors of the logic and is ready again afterwards', async () => {
         const logic = new TestVirtualDeviceLogic();
-        logic.applyDeviceData = (): never => {
+        logic.applyUpdate = (): never => {
             throw new Error('cannot apply');
         };
         const device = createDevice(logic);

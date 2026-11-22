@@ -8,7 +8,7 @@ import type { PiperVirtualDeviceConfig } from './piperVirtualDeviceConfig.js';
 import DevNullStream from '../../../../util/devNullStream.js';
 import VirtualDeviceLogic from '../virtualDeviceLogic.js';
 import type { VirtualDeviceSetup } from '../virtualDeviceLogic.js';
-import type { DeviceDataUpdate } from '../../../device.js';
+import type { DeviceUpdate } from '../../../device.js';
 import type { Static } from '@sinclair/typebox';
 import { Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
@@ -59,9 +59,9 @@ export default class PiperVirtualDeviceLogic extends VirtualDeviceLogic<
         await this.startPiper();
     }
 
-    public override async applyDeviceData(
+    public override async applyUpdate(
         data: PiperAttributeValues,
-        update: DeviceDataUpdate<PiperAttributesSchema>,
+        update: DeviceUpdate<PiperAttributesSchema>,
     ): Promise<PiperAttributeValues> {
         // text is write-only: it's queued, not part of the device data
         const { text, ...settings } = update;

@@ -97,7 +97,7 @@ export const choiceProperty = <T extends ListableMemberSchema, const V extends S
 
 /**
  * Marks a property as read-only: its value type becomes `readonly` (so it is excluded from
- * `DeviceDataUpdate`) and `Device.updateDeviceData` rejects writes to it at runtime.
+ * `DeviceUpdate`) and `Device.updateDeviceData` rejects writes to it at runtime.
  * @example
  * readOnlyProperty(boolProperty({ label: 'Channels joined' }))
  */

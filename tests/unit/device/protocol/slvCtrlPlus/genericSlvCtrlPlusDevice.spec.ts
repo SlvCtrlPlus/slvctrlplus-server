@@ -71,7 +71,7 @@ describe('GenericSlvCtrlPlusDevice', () => {
         const schema = Type.Object({});
         const device = createDevice(schema, {}, mockProtocol, mockTransport);
 
-        // Act — send update with unknown key; applyDeviceData sends 'set' and
+        // Act — send update with unknown key; applyUpdate sends 'set' and
         // the transport will throw because no mock expectation is set up
         const result = await device.updateDeviceData({ nonExistent: false });
 

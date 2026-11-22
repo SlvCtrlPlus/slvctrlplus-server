@@ -19,7 +19,7 @@ import Logger from '../../../../../src/logging/Logger.js';
 import assert from 'assert';
 import { zc95AttributesSchema } from '../../../../../src/device/protocol/zc95/zc95AttributesSchema.js';
 import JsonSchemaValidatorFactory from '../../../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
-import DeviceDataValidationError from '../../../../../src/device/deviceDataValidationError.js';
+import DeviceUpdateValidationError from '../../../../../src/device/deviceUpdateValidationError.js';
 import type { AnyDevice } from '../../../../../src/device/device.js';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { registerAttributeSchemaKeywords } from '../../../../../src/device/attribute/attributeSchemaKeywords.js';
@@ -151,7 +151,7 @@ describe('Zc95Device', () => {
         });
 
         describe('validation', () => {
-            it('throws DeviceDataValidationError when update violates schema', async () => {
+            it('throws DeviceUpdateValidationError when update violates schema', async () => {
                 const device = createDevice({
                     attributes: { activePattern: 0, patternStarted: false },
                 });
@@ -159,7 +159,7 @@ describe('Zc95Device', () => {
                 // activePattern 999 doesn't match any oneOf const value
                 await expect(
                     device.updateDeviceData({ activePattern: 999 }),
-                ).rejects.toThrow(DeviceDataValidationError);
+                ).rejects.toThrow(DeviceUpdateValidationError);
             });
 
             it('includes validation error details in the thrown error', async () => {
@@ -169,7 +169,7 @@ describe('Zc95Device', () => {
 
                 const error = await device.updateDeviceData({ activePattern: 999 }).catch((e: unknown) => e);
 
-                assert(error instanceof DeviceDataValidationError);
+                assert(error instanceof DeviceUpdateValidationError);
                 expect(error.validationErrors.length).toBeGreaterThan(0);
             });
         });
@@ -462,7 +462,7 @@ describe('Zc95Device', () => {
                 // Value 5 exceeds max=0 in the schema → validation failure
                 await expect(
                     device.updateDeviceData({ powerChannels: { 1: 5 } }),
-                ).rejects.toThrow(DeviceDataValidationError);
+                ).rejects.toThrow(DeviceUpdateValidationError);
             });
 
             it('throws validation error for unknown power channels without sending SetPower', async () => {
@@ -471,7 +471,7 @@ describe('Zc95Device', () => {
 
                 await expect(
                     device.updateDeviceData({ powerChannels: { 7: 5 } }),
-                ).rejects.toThrow(DeviceDataValidationError);
+                ).rejects.toThrow(DeviceUpdateValidationError);
                 expect(mockMsgFactory.createSetPower).not.toHaveBeenCalled();
             });
         });
@@ -639,11 +639,11 @@ describe('Zc95Device', () => {
             // PowerLimit for channel 2 = 1000, max = floor(1000 / 10) = 100
             await expect(device.updateDeviceData({
                 powerChannels: { 1: 71 },
-            })).rejects.toThrow(DeviceDataValidationError);
+            })).rejects.toThrow(DeviceUpdateValidationError);
 
             await expect(device.updateDeviceData({
                 powerChannels: { 2: 101 },
-            })).rejects.toThrow(DeviceDataValidationError);
+            })).rejects.toThrow(DeviceUpdateValidationError);
 
             // Values at exactly the limit should pass
             mockMsgHandler.send.mockResolvedValue(okResponse);

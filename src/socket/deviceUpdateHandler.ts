@@ -3,7 +3,7 @@ import type DeviceUpdaterInterface from '../device/updater/deviceUpdaterInterfac
 import type { DeviceUpdateAck, DeviceUpdateData } from './types.js';
 import type Logger from '../logging/Logger.js';
 import { logError } from '../util/error.js';
-import DeviceDataValidationError from '../device/deviceDataValidationError.js';
+import DeviceUpdateValidationError from '../device/deviceUpdateValidationError.js';
 
 export default class DeviceUpdateHandler
 {
@@ -35,7 +35,7 @@ export default class DeviceUpdateHandler
             const result = await this.deviceUpdater.update(device, data.data);
             ack?.(result);
         } catch (err: unknown) {
-            if (err instanceof DeviceDataValidationError) {
+            if (err instanceof DeviceUpdateValidationError) {
                 ack?.({ validationErrors: err.validationErrors });
                 return;
             }

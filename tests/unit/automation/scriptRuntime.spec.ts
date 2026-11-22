@@ -8,7 +8,7 @@ import ScriptVmFactory from '../../../src/automation/scriptVmFactory.js';
 import AutomationEventType from '../../../src/automation/automationEventType.js';
 import { DeviceManagerEvent } from '../../../src/device/deviceManager.js';
 import Device from '../../../src/device/device.js';
-import type { DeviceAttributeValues, DeviceDataApplyError, DeviceDataUpdate } from '../../../src/device/device.js';
+import type { DeviceAttributeValues, DeviceUpdateError, DeviceUpdate } from '../../../src/device/device.js';
 import DeviceRepositoryInterface from '../../../src/repository/deviceRepositoryInterface.js';
 import Logger from '../../../src/logging/Logger.js';
 import { DeviceId } from '../../../src/device/deviceId.js';
@@ -44,7 +44,7 @@ const stubAttributesSchema = Type.Object({
 type StubAttributesSchema = typeof stubAttributesSchema;
 
 class StubDevice extends Device<StubAttributesSchema> {
-    public readonly updateCalls: Array<DeviceDataUpdate<StubAttributesSchema>> = [];
+    public readonly updateCalls: Array<DeviceUpdate<StubAttributesSchema>> = [];
 
     public constructor(id: DeviceId, name: string) {
         const logger = mock<Logger>();
@@ -61,7 +61,7 @@ class StubDevice extends Device<StubAttributesSchema> {
         );
     }
 
-    protected override async applyDeviceData(update: DeviceDataUpdate<StubAttributesSchema>): Promise<DeviceDataApplyError[]> {
+    protected override async applyUpdate(update: DeviceUpdate<StubAttributesSchema>): Promise<DeviceUpdateError[]> {
         this.updateCalls.push(update);
         Object.assign(this.data, update);
         return [];

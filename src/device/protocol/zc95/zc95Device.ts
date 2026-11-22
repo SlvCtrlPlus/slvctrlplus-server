@@ -1,6 +1,6 @@
 import { Exclude, Expose } from 'class-transformer';
-import type { DeviceDataApplyError, DeviceDataHandlers, DeviceDataUpdate, DeviceInfo } from '../../device.js';
-import { applyDeviceDataHandlers } from '../../device.js';
+import type { DeviceUpdateError, UpdateHandlers, DeviceUpdate, DeviceInfo } from '../../device.js';
+import { applyUpdateHandlers } from '../../device.js';
 import type {
     MinMaxMenuItem,
     MultiChoiceMenuItem,
@@ -41,11 +41,11 @@ export type PowerChannelState = { channel: Zc95DevicePowerChannelIndex, powerLim
 /** Power channel keys as they appear in the nested `powerChannels` object. */
 type PowerChannelKey = '1' | '2' | '3' | '4';
 
-type Zc95DataHandlers = DeviceDataHandlers<Zc95AttributesSchema>;
+type Zc95UpdateHandlers = UpdateHandlers<Zc95AttributesSchema>;
 
-type PowerChannelsUpdate = Parameters<Zc95DataHandlers['powerChannels']>[0];
+type PowerChannelsUpdate = Parameters<Zc95UpdateHandlers['powerChannels']>[0];
 
-type PatternAttributesUpdate = Parameters<Zc95DataHandlers['patternAttributes']>[0];
+type PatternAttributesUpdate = Parameters<Zc95UpdateHandlers['patternAttributes']>[0];
 
 @Exclude()
 export default class Zc95Device extends PeripheralDevice<Zc95Protocol, Zc95AttributesSchema>
@@ -104,10 +104,10 @@ export default class Zc95Device extends PeripheralDevice<Zc95Protocol, Zc95Attri
      * Ordered apply: activePattern → patternStarted → powerChannels → patternAttributes.
      * Called by the base class after the merged candidate has passed schema validation.
      */
-    protected override async applyDeviceData(
-        update: DeviceDataUpdate<Zc95AttributesSchema>,
-    ): Promise<DeviceDataApplyError[]> {
-        return applyDeviceDataHandlers(update, {
+    protected override async applyUpdate(
+        update: DeviceUpdate<Zc95AttributesSchema>,
+    ): Promise<DeviceUpdateError[]> {
+        return applyUpdateHandlers(update, {
             activePattern: async activePattern => this.setAttributeActivePattern(activePattern),
             patternStarted: async patternStarted => this.setAttributePatternStarted(patternStarted),
             powerChannels: async powerChannels => this.setAttributePowerChannels(powerChannels),
@@ -121,7 +121,7 @@ export default class Zc95Device extends PeripheralDevice<Zc95Protocol, Zc95Attri
      * - starting: seed mandatory `patternAttributes` (populated during apply)
      * - otherwise: current state as-is
      */
-    protected override candidateBase(update: DeviceDataUpdate<Zc95AttributesSchema>): Zc95AttributeValues {
+    protected override candidateBase(update: DeviceUpdate<Zc95AttributesSchema>): Zc95AttributeValues {
         const current = super.candidateBase(update);
 
         if ('patternStarted' in update && false === update.patternStarted) {

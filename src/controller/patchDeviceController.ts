@@ -3,12 +3,12 @@ import BaseError from 'modern-errors';
 import type ControllerInterface from './controllerInterface.js';
 import type ConnectedDeviceRepository from '../repository/connectedDeviceRepository.js';
 import type DeviceUpdaterInterface from '../device/updater/deviceUpdaterInterface.js';
-import type { DeviceData } from '../device/device.js';
+import type { AnyDeviceUpdate } from '../device/device.js';
 import type { DeviceId } from '../device/deviceId.js';
 import { StatusCodes } from 'http-status-codes';
-import DeviceDataValidationError from '../device/deviceDataValidationError.js';
+import DeviceUpdateValidationError from '../device/deviceUpdateValidationError.js';
 
-type PatchDeviceRequest = Request<{ deviceId: DeviceId }, unknown, DeviceData>;
+type PatchDeviceRequest = Request<{ deviceId: DeviceId }, unknown, AnyDeviceUpdate>;
 
 export default class PatchDeviceController implements ControllerInterface
 {
@@ -36,7 +36,7 @@ export default class PatchDeviceController implements ControllerInterface
             const result = await this.deviceUpdater.update(device, req.body);
             res.status(StatusCodes.OK).json(result);
         } catch (e: unknown) {
-            if (e instanceof DeviceDataValidationError) {
+            if (e instanceof DeviceUpdateValidationError) {
                 res.status(StatusCodes.BAD_REQUEST).json({ validationErrors: e.validationErrors });
                 return;
             }

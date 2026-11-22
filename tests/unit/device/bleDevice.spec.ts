@@ -6,7 +6,7 @@ import type { TObject, TSchema } from '@sinclair/typebox';
 import EventEmitter from 'events';
 import { DeviceId } from '../../../src/device/deviceId.js';
 import BleDevice from '../../../src/device/bleDevice.js';
-import type { DeviceDataApplyError, DeviceDataUpdate } from '../../../src/device/device.js';
+import type { DeviceUpdateError, DeviceUpdate } from '../../../src/device/device.js';
 import type { NoDeviceConfig } from '../../../src/device/deviceConfig.js';
 import Logger from '../../../src/logging/Logger.js';
 import DeviceState from '../../../src/device/deviceState.js';
@@ -49,7 +49,7 @@ class TestBleDevice extends BleDevice<TObject, NoDeviceConfig> {
         );
     }
 
-    protected override async applyDeviceData(_update: DeviceDataUpdate<TObject>): Promise<DeviceDataApplyError[]> {
+    protected override async applyUpdate(_update: DeviceUpdate<TObject>): Promise<DeviceUpdateError[]> {
         throw new Error('Not implemented');
     }
 }

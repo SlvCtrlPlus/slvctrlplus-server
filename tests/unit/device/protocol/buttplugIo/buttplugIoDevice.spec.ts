@@ -8,7 +8,7 @@ import Logger from '../../../../../src/logging/Logger.js';
 import buttplugIoAttributesSchema from '../../../../../src/device/protocol/buttplugIo/buttplugIoAttributesSchema.js';
 import type { ButtplugIoAttributeValues, ButtplugIoDescriptor } from '../../../../../src/device/protocol/buttplugIo/buttplugIoAttributesSchema.js';
 import type { AnyDevice } from '../../../../../src/device/device.js';
-import DeviceDataValidationError from '../../../../../src/device/deviceDataValidationError.js';
+import DeviceUpdateValidationError from '../../../../../src/device/deviceUpdateValidationError.js';
 import type { TSchema } from '@sinclair/typebox';
 import type JsonSchemaValidatorFactory from '../../../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
 import type JsonSchemaValidator from '../../../../../src/schemaValidation/JsonSchemaValidator.js';
@@ -115,7 +115,7 @@ describe('ButtplugIoDevice', () => {
         // Untyped access, like a client sending JSON (sensor keys are read-only at type level)
         const untypedDevice: AnyDevice = device;
 
-        await expect(untypedDevice.updateDeviceData({ 'Pressure-1': 10 })).rejects.toThrow(DeviceDataValidationError);
+        await expect(untypedDevice.updateDeviceData({ 'Pressure-1': 10 })).rejects.toThrow(DeviceUpdateValidationError);
 
         expect(device.getDeviceData()['Pressure-1']).toStrictEqual(5);
         expect(buttplugDeviceMock.scalar).not.toHaveBeenCalled();

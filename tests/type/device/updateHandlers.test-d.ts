@@ -1,10 +1,10 @@
 import { expectTypeOf } from 'vitest';
-import type { DeviceDataHandlers } from '../../../src/device/device.js';
+import type { UpdateHandlers } from '../../../src/device/device.js';
 import type { EStim2bAttributesSchema } from '../../../src/device/protocol/estim2b/estim2bAttributesSchema.js';
 import type { EStim2bMode } from '../../../src/device/protocol/estim2b/estim2bProtocol.js';
 import type { Zc95AttributesSchema } from '../../../src/device/protocol/zc95/zc95AttributesSchema.js';
 
-type EStim2bHandlers = DeviceDataHandlers<EStim2bAttributesSchema>;
+type EStim2bHandlers = UpdateHandlers<EStim2bAttributesSchema>;
 
 declare const handler: () => Promise<void>;
 
@@ -32,7 +32,7 @@ export const wrongType: EStim2bHandlers = {
 };
 
 // --- Union schemas: handlers for the writable attributes of all branches ---
-type Zc95Handlers = DeviceDataHandlers<Zc95AttributesSchema>;
+type Zc95Handlers = UpdateHandlers<Zc95AttributesSchema>;
 
 expectTypeOf<keyof Zc95Handlers>().toEqualTypeOf<'activePattern' | 'patternStarted' | 'powerChannels' | 'patternAttributes'>();
 expectTypeOf<Parameters<Zc95Handlers['patternStarted']>[0]>().toEqualTypeOf<boolean>();

@@ -1,8 +1,8 @@
-import type { AnyDevice, DeviceData, DeviceDataUpdateResult } from './device.js';
+import type { AnyDevice, AnyDeviceUpdate, DeviceUpdateResult } from './device.js';
 import type DeviceUpdaterInterface from './updater/deviceUpdaterInterface.js';
 import type Logger from '../logging/Logger.js';
 import { logError } from '../util/error.js';
-import DeviceDataValidationError from './deviceDataValidationError.js';
+import DeviceUpdateValidationError from './deviceUpdateValidationError.js';
 
 export default class GenericDeviceUpdater implements DeviceUpdaterInterface
 {
@@ -14,7 +14,7 @@ export default class GenericDeviceUpdater implements DeviceUpdaterInterface
         this.logger = logger.child({ name: GenericDeviceUpdater.name });
     }
 
-    public async update(device: AnyDevice, data: DeviceData): Promise<DeviceDataUpdateResult> {
+    public async update(device: AnyDevice, data: AnyDeviceUpdate): Promise<DeviceUpdateResult> {
         const deviceLogMsg = `device: ${device.getDeviceId} -> ${JSON.stringify(data)}`;
 
         try {
@@ -34,7 +34,7 @@ export default class GenericDeviceUpdater implements DeviceUpdaterInterface
             return result;
         } catch (e: unknown) {
             // Validation errors propagate to callers (controller → 400)
-            if (e instanceof DeviceDataValidationError) {
+            if (e instanceof DeviceUpdateValidationError) {
                 throw e;
             }
 

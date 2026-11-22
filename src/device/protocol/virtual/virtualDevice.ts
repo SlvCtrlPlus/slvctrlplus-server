@@ -1,5 +1,5 @@
 import { Exclude, Expose } from 'class-transformer';
-import type { DeviceDataApplyError, DeviceDataUpdate, DeviceInfo, NoDeviceNotifications } from '../../device.js';
+import type { DeviceUpdateError, DeviceUpdate, DeviceInfo, NoDeviceNotifications } from '../../device.js';
 import Device from '../../device.js';
 import DeviceState from '../../deviceState.js';
 import type { AnyVirtualDeviceLogic, ExtractSchema, ExtractConfig } from './virtualDeviceLogic.js';
@@ -50,9 +50,9 @@ export default class VirtualDevice<
         return this.deviceLogic.refreshInterval;
     }
 
-    protected override async applyDeviceData(update: DeviceDataUpdate<ExtractSchema<TLogic>>): Promise<DeviceDataApplyError[]> {
+    protected override async applyUpdate(update: DeviceUpdate<ExtractSchema<TLogic>>): Promise<DeviceUpdateError[]> {
         try {
-            this.data = await this.deviceLogic.applyDeviceData(this.getDeviceData(), update);
+            this.data = await this.deviceLogic.applyUpdate(this.getDeviceData(), update);
         } catch (e: unknown) {
             return [{ path: '/', message: normalizeError(e).message }];
         }

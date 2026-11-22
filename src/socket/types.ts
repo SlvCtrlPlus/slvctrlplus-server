@@ -1,5 +1,5 @@
 import type { Server } from 'socket.io';
-import type { DeviceData, DeviceDataUpdateResult, DeviceDataApplyError, AnyDeviceNotification } from '../device/device.js';
+import type { AnyDeviceUpdate, DeviceUpdateResult, DeviceUpdateError, AnyDeviceNotification } from '../device/device.js';
 import type WebSocketEvent from '../device/webSocketEvent.js';
 import type SettingsEventType from '../settings/settingsEventType.js';
 import type AutomationEventType from '../automation/automationEventType.js';
@@ -8,9 +8,9 @@ import type { SerializedDevice } from '../device/serializedTypes.js';
 import type { SerializedSettings } from '../settings/serializedTypes.js';
 import type { DeviceId } from '../device/deviceId.js';
 
-export type DeviceUpdateData = { deviceId: DeviceId, data: DeviceData };
+export type DeviceUpdateData = { deviceId: DeviceId, data: AnyDeviceUpdate };
 
-export type DeviceUpdateAck = DeviceDataUpdateResult | { validationErrors: DeviceDataApplyError[] };
+export type DeviceUpdateAck = DeviceUpdateResult | { validationErrors: DeviceUpdateError[] };
 
 export type ClientToServerEvents = {
     [WebSocketEvent.deviceUpdateReceived]: (data: DeviceUpdateData, ack?: (response: DeviceUpdateAck) => void) => void;

@@ -10,7 +10,7 @@ import { TypeGuard } from '@sinclair/typebox';
 import type { Static, TObject, TProperties, TReadonly, TSchema, TUnion } from '@sinclair/typebox';
 import type JsonSchemaValidatorFactory from '../schemaValidation/JsonSchemaValidatorFactory.js';
 import type JsonSchemaValidator from '../schemaValidation/JsonSchemaValidator.js';
-import DeviceDataValidationError from './deviceDataValidationError.js';
+import DeviceUpdateValidationError from './deviceUpdateValidationError.js';
 import { SequentialTaskQueue } from '@timesplinter/sequential-task-queue';
 
 /** Flat key→value map for device attribute state. */
@@ -31,20 +31,13 @@ type Writable<T> = { -readonly [K in keyof T]: T[K] };
  * Distributive over union schemas (handles discriminated state branches).
  * Non-object schemas map to their static type; only object keys become optional.
  */
-export type DeviceDataUpdate<T extends TSchema> = T extends TUnion<infer B>
-    ? DeviceDataUpdate<B[number]>
+export type DeviceUpdate<T extends TSchema> = T extends TUnion<infer B>
+    ? DeviceUpdate<B[number]>
     : T extends TObject<infer P>
-        ? { [K in WritableKeys<P>]?: DeviceDataUpdate<P[K]> } & { [K in ReadOnlyKeys<P>]?: never }
+        ? { [K in WritableKeys<P>]?: DeviceUpdate<P[K]> } & { [K in ReadOnlyKeys<P>]?: never }
         : Static<T>;
 
-/** Like `DeviceDataUpdate`, but including read-only attributes. For updates a device makes to its own state. */
-export type DeviceDataPatch<T extends TSchema> = T extends TUnion<infer B>
-    ? DeviceDataPatch<B[number]>
-    : T extends TObject<infer P>
-        ? { [K in keyof P]?: DeviceDataPatch<P[K]> }
-        : Static<T>;
-
-export type DeviceData = DeviceDataUpdate<TObject>;
+export type AnyDeviceUpdate = DeviceUpdate<TObject>;
 
 type UpdateKeys<U> = U extends unknown ? keyof U : never;
 
@@ -52,35 +45,35 @@ type UpdateValue<U, K extends PropertyKey> = U extends unknown ? (K extends keyo
 
 /**
  * One handler per writable top-level attribute (across all branches of a union schema).
- * Handlers run in object order, see `applyDeviceDataHandlers`.
+ * Handlers run in object order, see `applyUpdateHandlers`.
  */
-export type DeviceDataHandlers<TAttributesSchema extends DeviceSchema> = UpdateHandlers<DeviceDataUpdate<TAttributesSchema>>;
+export type UpdateHandlers<TAttributesSchema extends DeviceSchema> = UpdateHandlerMap<DeviceUpdate<TAttributesSchema>>;
 
 // Read-only keys are typed `never` in updates and get no handler.
-type UpdateHandlers<U> = {
+type UpdateHandlerMap<U> = {
     [K in UpdateKeys<U> as [UpdateValue<U, K>] extends [never] ? never : K]-?: (value: UpdateValue<U, K>) => Promise<void>;
 };
 
-export type DeviceDataApplyError = { path: string, message: string };
+export type DeviceUpdateError = { path: string, message: string };
 
 /** The value passed to a handler has already been validated against the schema, so `unknown` is safe here. */
-const isDataHandler = (handler: unknown): handler is (value: unknown) => Promise<void> => typeof handler === 'function';
+const isUpdateHandler = (handler: unknown): handler is (value: unknown) => Promise<void> => typeof handler === 'function';
 
 /**
  * Runs the handler of every attribute present in `update`, in handler object order.
  * A failing handler doesn't stop the others; its error is collected with the attribute's path.
  */
-export const applyDeviceDataHandlers = async <TUpdate extends object>(
+export const applyUpdateHandlers = async <TUpdate extends object>(
     update: TUpdate,
-    handlers: UpdateHandlers<TUpdate>,
-): Promise<DeviceDataApplyError[]> => {
+    handlers: UpdateHandlerMap<TUpdate>,
+): Promise<DeviceUpdateError[]> => {
     const values = new Map<string, unknown>(Object.entries(update));
-    const errors: DeviceDataApplyError[] = [];
+    const errors: DeviceUpdateError[] = [];
 
     for (const [key, handler] of Object.entries<unknown>(handlers)) {
         const value = values.get(key);
 
-        if (value === undefined || !isDataHandler(handler)) {
+        if (value === undefined || !isUpdateHandler(handler)) {
             continue;
         }
 
@@ -94,9 +87,9 @@ export const applyDeviceDataHandlers = async <TUpdate extends object>(
     return errors;
 };
 
-export type DeviceDataUpdateResult<T extends DeviceAttributeValues = DeviceAttributeValues> = {
+export type DeviceUpdateResult<T extends DeviceAttributeValues = DeviceAttributeValues> = {
     deviceData: T;
-    errors: DeviceDataApplyError[];
+    errors: DeviceUpdateError[];
 };
 
 export type DeviceNotifications = JsonObject;
@@ -128,15 +121,15 @@ export type DeviceEventMap<
     [DeviceEvent.deviceNotification]: [device: TDevice, notification: DeviceNotification<TNotifications>];
 };
 
-export type WithUntypedData<D extends AnyDevice> = Omit<D, 'updateDeviceData'> & {
+export type WithAnyDeviceUpdate<D extends AnyDevice> = Omit<D, 'updateDeviceData'> & {
     // Method syntax: this is the AnyDevice type-erasure boundary, and needs to structurally accept
     // any concrete device's narrower updateDeviceData. Property syntax would check
     // parameters contravariantly and break that (see AiroticDevice/Zc95Device/etc. assignability).
     // eslint-disable-next-line @typescript-eslint/method-signature-style
-    updateDeviceData(update: DeviceData): Promise<DeviceDataUpdateResult>;
+    updateDeviceData(update: AnyDeviceUpdate): Promise<DeviceUpdateResult>;
 };
 
-export type AnyDevice = WithUntypedData<Device>;
+export type AnyDevice = WithAnyDeviceUpdate<Device>;
 
 export type DeviceInfo = {
     deviceId: DeviceId;
@@ -287,13 +280,13 @@ export default abstract class Device<
      * 2. Reject writes to read-only attributes
      * 3. Deep-merge the update onto `candidateBase(update)`
      * 4. Validate the candidate against the schema of step 1 (ajv, x-keywords active)
-     * 5. If invalid → throw `DeviceDataValidationError` (zero device messages sent)
-     * 6. If valid → delegate to `applyDeviceData` for ordered side-effects (device is busy meanwhile)
+     * 5. If invalid → throw `DeviceUpdateValidationError` (zero device messages sent)
+     * 6. If valid → delegate to `applyUpdate` for ordered side-effects (device is busy meanwhile)
      * 7. Return result envelope
-     * @throws DeviceDataValidationError if the update writes read-only attributes or the merged candidate fails schema validation.
+     * @throws DeviceUpdateValidationError if the update writes read-only attributes or the merged candidate fails schema validation.
      * @throws Error if the device is closing or closed when the update's turn comes.
      */
-    public async updateDeviceData(update: DeviceDataUpdate<TAttributesSchema>): Promise<DeviceDataUpdateResult<Static<TAttributesSchema>>> {
+    public async updateDeviceData(update: DeviceUpdate<TAttributesSchema>): Promise<DeviceUpdateResult<Static<TAttributesSchema>>> {
         return this.operationQueue.push(async () => this.performUpdate(update));
     }
 
@@ -301,11 +294,11 @@ export default abstract class Device<
      * The schema the device data will have after `update` is applied; the update is validated against it.
      * Default: the current schema. Override for devices whose schema depends on their data (e.g. a mode).
      * The update is not validated yet. May query the device, but must not change it.
-     * `applyDeviceData` still has to switch to the new schema via `updateAttributesSchema`, once the change succeeded
+     * `applyUpdate` still has to switch to the new schema via `updateAttributesSchema`, once the change succeeded
      * on the device. Switching to the very schema returned here reuses its compiled schema.
      */
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    protected async schemaFor(update: DeviceDataUpdate<TAttributesSchema>): Promise<TAttributesSchema> {
+    protected async schemaFor(update: DeviceUpdate<TAttributesSchema>): Promise<TAttributesSchema> {
         return Promise.resolve(this.dataSchema);
     }
 
@@ -315,7 +308,7 @@ export default abstract class Device<
      * doesn't have, or to add values it requires (e.g. when a mode changes).
      */
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    protected candidateBase(update: DeviceDataUpdate<TAttributesSchema>): Static<TAttributesSchema> {
+    protected candidateBase(update: DeviceUpdate<TAttributesSchema>): Static<TAttributesSchema> {
         return structuredClone(this.data);
     }
 
@@ -356,7 +349,7 @@ export default abstract class Device<
      * Called only after the merged candidate has passed schema validation.
      * Implementations should collect per-group errors rather than throwing.
      */
-    protected abstract applyDeviceData(update: DeviceDataUpdate<TAttributesSchema>): Promise<DeviceDataApplyError[]>;
+    protected abstract applyUpdate(update: DeviceUpdate<TAttributesSchema>): Promise<DeviceUpdateError[]>;
 
     private async performRefresh(): Promise<void> {
         if (this.state === DeviceState.closed || this.state === DeviceState.closing) {
@@ -368,7 +361,7 @@ export default abstract class Device<
         this.updateLastRefresh();
     }
 
-    private async performUpdate(update: DeviceDataUpdate<TAttributesSchema>): Promise<DeviceDataUpdateResult<Static<TAttributesSchema>>> {
+    private async performUpdate(update: DeviceUpdate<TAttributesSchema>): Promise<DeviceUpdateResult<Static<TAttributesSchema>>> {
         if (this.state === DeviceState.closed || this.state === DeviceState.closing) {
             throw new Error('Cannot update device as it is closed or closing');
         }
@@ -377,9 +370,9 @@ export default abstract class Device<
         const readOnlyPaths = Device.findReadOnlyPaths(schema, update, '');
 
         if (readOnlyPaths.length > 0) {
-            throw new DeviceDataValidationError(
+            throw new DeviceUpdateValidationError(
                 `Attribute update failed validation: ${readOnlyPaths.join(', ')} ${readOnlyPaths.length > 1 ? 'are' : 'is'} read-only`,
-                readOnlyPaths.map((path): DeviceDataApplyError => ({ path, message: 'must not be written (read-only)' })),
+                readOnlyPaths.map((path): DeviceUpdateError => ({ path, message: 'must not be written (read-only)' })),
             );
         }
 
@@ -391,9 +384,9 @@ export default abstract class Device<
             if (!validator.validate(candidate)) {
                 const validationErrors = validator.getValidationErrors();
 
-                throw new DeviceDataValidationError(
+                throw new DeviceUpdateValidationError(
                     `Attribute update failed validation: ${validationErrors.map(e => e.message).join(', ')}`,
-                    validationErrors.map((err): DeviceDataApplyError => ({
+                    validationErrors.map((err): DeviceUpdateError => ({
                         path: err.instancePath || '/',
                         message: err.message ?? 'validation failed',
                     })),
@@ -402,10 +395,10 @@ export default abstract class Device<
 
             const previousState = this.state;
             this.state = DeviceState.busy;
-            let errors: DeviceDataApplyError[];
+            let errors: DeviceUpdateError[];
 
             try {
-                errors = await this.applyDeviceData(update);
+                errors = await this.applyUpdate(update);
             } finally {
                 // a close started meanwhile keeps its state
                 if (undefined === this.closePromise) {
@@ -420,7 +413,7 @@ export default abstract class Device<
                 errors,
             };
         } finally {
-            // kept if `applyDeviceData` switched to the schema, as its validator shares the compiled schema
+            // kept if `applyUpdate` switched to the schema, as its validator shares the compiled schema
             if (validator !== this.validator && schema !== this.dataSchema) {
                 validator.dispose();
             }

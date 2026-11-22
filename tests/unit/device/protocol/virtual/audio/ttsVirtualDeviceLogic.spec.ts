@@ -31,7 +31,7 @@ describe('TtsVirtualDeviceLogic', async () => {
     it('starts speaking a written text immediately', async () => {
         const logic = createLogic();
 
-        const data = await logic.applyDeviceData(initialData, { text: 'hello' });
+        const data = await logic.applyUpdate(initialData, { text: 'hello' });
 
         expect(say.speak).toHaveBeenCalledWith('hello', undefined, 1, expect.any(Function));
         expect(data).toStrictEqual({ speaking: true, queuing: false, queueLength: 0 });
@@ -41,8 +41,8 @@ describe('TtsVirtualDeviceLogic', async () => {
         const logic = createLogic();
         const queuingData = { ...initialData, queuing: true };
 
-        await logic.applyDeviceData(queuingData, { text: 'first' });
-        const data = await logic.applyDeviceData(queuingData, { text: 'second' });
+        await logic.applyUpdate(queuingData, { text: 'first' });
+        const data = await logic.applyUpdate(queuingData, { text: 'second' });
 
         expect(data).toStrictEqual({ speaking: true, queuing: true, queueLength: 1 });
         expect(say.speak).toHaveBeenCalledTimes(1);
@@ -62,8 +62,8 @@ describe('TtsVirtualDeviceLogic', async () => {
     it('stops the current text for a new one when not queuing', async () => {
         const logic = createLogic();
 
-        await logic.applyDeviceData(initialData, { text: 'first' });
-        const data = await logic.applyDeviceData(initialData, { text: 'second' });
+        await logic.applyUpdate(initialData, { text: 'first' });
+        const data = await logic.applyUpdate(initialData, { text: 'second' });
 
         expect(say.stop).toHaveBeenCalledTimes(1);
         expect(say.speak).toHaveBeenLastCalledWith('second', undefined, 1, expect.any(Function));
@@ -77,8 +77,8 @@ describe('TtsVirtualDeviceLogic', async () => {
     it('applies the queuing setting of the same update to its text', async () => {
         const logic = createLogic();
 
-        await logic.applyDeviceData(initialData, { text: 'first' });
-        const data = await logic.applyDeviceData(initialData, { text: 'second', queuing: true });
+        await logic.applyUpdate(initialData, { text: 'first' });
+        const data = await logic.applyUpdate(initialData, { text: 'second', queuing: true });
 
         expect(say.stop).not.toHaveBeenCalled();
         expect(data).toStrictEqual({ speaking: true, queuing: true, queueLength: 1 });
@@ -87,7 +87,7 @@ describe('TtsVirtualDeviceLogic', async () => {
     it('returns the other attributes of an update in the new data, but not the text', async () => {
         const logic = createLogic();
 
-        const data = await logic.applyDeviceData(initialData, { text: 'hello', queuing: true });
+        const data = await logic.applyUpdate(initialData, { text: 'hello', queuing: true });
 
         expect(data).toStrictEqual({ queuing: true, speaking: true, queueLength: 0 });
     });

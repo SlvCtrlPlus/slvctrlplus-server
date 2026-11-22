@@ -1,7 +1,7 @@
 import { Exclude } from 'class-transformer';
 import type EventEmitter from 'events';
-import type { DeviceDataApplyError, DeviceDataUpdate, DeviceDataUpdateResult, DeviceInfo } from '../../device.js';
-import { applyDeviceDataHandlers, DeviceEvent } from '../../device.js';
+import type { DeviceUpdateError, DeviceUpdate, DeviceUpdateResult, DeviceInfo } from '../../device.js';
+import { applyUpdateHandlers, DeviceEvent } from '../../device.js';
 import type { NoDeviceConfig } from '../../deviceConfig.js';
 import type { Peripheral } from '@stoprocent/noble';
 import type Logger from '../../../logging/Logger.js';
@@ -78,8 +78,8 @@ export default class AiroticDevice extends BleDevice<AiroticAttributesSchema, Ai
     }
 
     public override async updateDeviceData(
-        update: DeviceDataUpdate<AiroticAttributesSchema>,
-    ): Promise<DeviceDataUpdateResult<AiroticAttributeValues>> {
+        update: DeviceUpdate<AiroticAttributesSchema>,
+    ): Promise<DeviceUpdateResult<AiroticAttributeValues>> {
         const result = await super.updateDeviceData(update);
 
         if (this.rebootRequested) {
@@ -89,8 +89,8 @@ export default class AiroticDevice extends BleDevice<AiroticAttributesSchema, Ai
         return result;
     }
 
-    protected override async applyDeviceData(update: DeviceDataUpdate<AiroticAttributesSchema>): Promise<DeviceDataApplyError[]> {
-        return applyDeviceDataHandlers(update, {
+    protected override async applyUpdate(update: DeviceUpdate<AiroticAttributesSchema>): Promise<DeviceUpdateError[]> {
+        return applyUpdateHandlers(update, {
             restColor: async color => {
                 await this.sendColor(AiroticProtocol.createSelectRestColorMessage(), color);
                 this.data.restColor = color;

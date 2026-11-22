@@ -1,6 +1,6 @@
 import type { Peripheral } from '@stoprocent/noble';
 import BaseError from 'modern-errors';
-import type { DeviceInfo, DeviceNotifications, DeviceSchema, NoDeviceNotifications, WithUntypedData } from './device.js';
+import type { DeviceInfo, DeviceNotifications, DeviceSchema, NoDeviceNotifications, WithAnyDeviceUpdate } from './device.js';
 import type { Static, TObject } from '@sinclair/typebox';
 import Device from './device.js';
 import type { AnyDeviceConfig, NoDeviceConfig } from './deviceConfig.js';
@@ -11,7 +11,7 @@ import type Logger from '../logging/Logger.js';
 import { asyncHandler, promiseWithTimeout } from '../util/async.js';
 import type JsonSchemaValidatorFactory from '../schemaValidation/JsonSchemaValidatorFactory.js';
 
-export type AnyBleDevice = WithUntypedData<BleDevice>;
+export type AnyBleDevice = WithAnyDeviceUpdate<BleDevice>;
 
 export default abstract class BleDevice<
     TAttributesSchema extends DeviceSchema = TObject,

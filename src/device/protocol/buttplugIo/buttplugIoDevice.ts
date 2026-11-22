@@ -1,7 +1,7 @@
 import { Exclude, Expose } from 'class-transformer';
 import type { ButtplugClientDevice } from 'buttplug';
 import { ActuatorType } from 'buttplug';
-import type { DeviceDataApplyError, DeviceDataUpdate, DeviceInfo } from '../../device.js';
+import type { DeviceUpdateError, DeviceUpdate, DeviceInfo } from '../../device.js';
 import type {
     ButtplugIoActuatorKey,
     ButtplugIoAttributesSchema,
@@ -65,8 +65,8 @@ export default class ButtplugIoDevice extends Device<ButtplugIoAttributesSchema>
         return this.buttplugClientDevice;
     }
 
-    protected override async applyDeviceData(update: DeviceDataUpdate<ButtplugIoAttributesSchema>): Promise<DeviceDataApplyError[]> {
-        const errors: DeviceDataApplyError[] = [];
+    protected override async applyUpdate(update: DeviceUpdate<ButtplugIoAttributesSchema>): Promise<DeviceUpdateError[]> {
+        const errors: DeviceUpdateError[] = [];
 
         for (const [key, value] of Object.entries(update)) {
             if (value === undefined) {

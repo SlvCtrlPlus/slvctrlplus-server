@@ -4,9 +4,9 @@ import { mock } from 'vitest-mock-extended';
 import type { MockProxy } from 'vitest-mock-extended';
 import { Type } from '@sinclair/typebox';
 import type { TSchema } from '@sinclair/typebox';
-import Device, { applyDeviceDataHandlers, DeviceEvent } from '../../../src/device/device.js';
-import type { DeviceAttributeValues, DeviceDataApplyError, DeviceDataUpdate, DeviceSchema } from '../../../src/device/device.js';
-import DeviceDataValidationError from '../../../src/device/deviceDataValidationError.js';
+import Device, { applyUpdateHandlers, DeviceEvent } from '../../../src/device/device.js';
+import type { DeviceAttributeValues, DeviceUpdateError, DeviceUpdate, DeviceSchema } from '../../../src/device/device.js';
+import DeviceUpdateValidationError from '../../../src/device/deviceUpdateValidationError.js';
 import DeviceState from '../../../src/device/deviceState.js';
 import { DeviceId } from '../../../src/device/deviceId.js';
 import Logger from '../../../src/logging/Logger.js';
@@ -15,7 +15,7 @@ import type JsonSchemaValidator from '../../../src/schemaValidation/JsonSchemaVa
 import { boolProperty, intProperty, readOnlyProperty } from '../../../src/device/attribute/attributeSchema.js';
 
 class SchemaTestDevice extends Device<DeviceSchema> {
-    public readonly applied = vi.fn<(update: DeviceDataUpdate<DeviceSchema>) => Promise<void>>(async () => Promise.resolve());
+    public readonly applied = vi.fn<(update: DeviceUpdate<DeviceSchema>) => Promise<void>>(async () => Promise.resolve());
 
     public readonly validators: MockProxy<JsonSchemaValidator<TSchema>>[];
 
@@ -70,13 +70,13 @@ class SchemaTestDevice extends Device<DeviceSchema> {
         this.state = DeviceState.error;
     }
 
-    protected override async schemaFor(update: DeviceDataUpdate<DeviceSchema>): Promise<DeviceSchema> {
+    protected override async schemaFor(update: DeviceUpdate<DeviceSchema>): Promise<DeviceSchema> {
         return this.schemaAfterUpdate ?? super.schemaFor(update);
     }
 
     public switchToSchemaAfterUpdate = false;
 
-    protected override async applyDeviceData(update: DeviceDataUpdate<DeviceSchema>): Promise<DeviceDataApplyError[]> {
+    protected override async applyUpdate(update: DeviceUpdate<DeviceSchema>): Promise<DeviceUpdateError[]> {
         await this.applied(update);
 
         if (this.switchToSchemaAfterUpdate && undefined !== this.schemaAfterUpdate) {
@@ -115,7 +115,7 @@ describe('Device', () => {
 
             const result = device.updateDeviceData({ level: 2, battery: 10 });
 
-            await expect(result).rejects.toThrow(DeviceDataValidationError);
+            await expect(result).rejects.toThrow(DeviceUpdateValidationError);
             await expect(result).rejects.toMatchObject({
                 validationErrors: [{ path: '/battery', message: 'must not be written (read-only)' }],
             });
@@ -357,7 +357,7 @@ describe('Device', () => {
             device.schemaAfterUpdate = schemaAfterUpdate;
             device.validation.valid = false;
 
-            await expect(device.updateDeviceData({ level: 2 })).rejects.toThrow(DeviceDataValidationError);
+            await expect(device.updateDeviceData({ level: 2 })).rejects.toThrow(DeviceUpdateValidationError);
             expect(device.applied).not.toHaveBeenCalled();
             expect(device.validators[1]?.dispose).toHaveBeenCalledOnce();
         });
@@ -395,14 +395,14 @@ describe('Device', () => {
         });
     });
 
-    describe('applyDeviceDataHandlers', () => {
+    describe('applyUpdateHandlers', () => {
         type Update = { first?: number; second?: string; third?: boolean };
 
         it('runs the handlers of the attributes in the update in handler order', async () => {
             const calls: string[] = [];
             const update: Update = { third: true, first: 1 };
 
-            const errors = await applyDeviceDataHandlers(update, {
+            const errors = await applyUpdateHandlers(update, {
                 first: async value => { calls.push(`first:${value}`); },
                 second: async value => { calls.push(`second:${value}`); },
                 third: async value => { calls.push(`third:${String(value)}`); },
@@ -416,7 +416,7 @@ describe('Device', () => {
             const third = vi.fn(async () => {});
             const update: Update = { first: 1, second: 'x', third: true };
 
-            const errors = await applyDeviceDataHandlers(update, {
+            const errors = await applyUpdateHandlers(update, {
                 first: async () => { throw new Error('first failed'); },
                 second: async () => { throw 'second failed'; },
                 third,

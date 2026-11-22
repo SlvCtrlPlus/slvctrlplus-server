@@ -1,6 +1,6 @@
 import VirtualDeviceLogic from '../virtualDeviceLogic.js';
 import type { VirtualDeviceSetup } from '../virtualDeviceLogic.js';
-import type { DeviceDataUpdate } from '../../../device.js';
+import type { DeviceUpdate } from '../../../device.js';
 import say from 'say';
 import type Logger from '../../../../logging/Logger.js';
 import type { TtsVirtualDeviceConfig } from './ttsVirtualDeviceConfig.js';
@@ -44,9 +44,9 @@ export default class TtsVirtualDeviceLogic extends VirtualDeviceLogic<
         return TtsVirtualDeviceLogic.REFRESH_INTERVAL_MS;
     }
 
-    public override async applyDeviceData(
+    public override async applyUpdate(
         data: TtsAttributeValues,
-        update: DeviceDataUpdate<TtsAttributesSchema>,
+        update: DeviceUpdate<TtsAttributesSchema>,
     ): Promise<TtsAttributeValues> {
         // text is write-only: it's queued, not part of the device data
         const { text, ...settings } = update;
