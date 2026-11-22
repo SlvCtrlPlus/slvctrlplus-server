@@ -6,7 +6,6 @@ import type { AnyVirtualDeviceLogic, ExtractSchema, ExtractConfig } from './virt
 import type VirtualDeviceLogic from './virtualDeviceLogic.js';
 import type EventEmitter from 'events';
 import type Logger from '../../../logging/Logger.js';
-import type { Static } from '@sinclair/typebox';
 import { normalizeError } from '../../../util/typeUtils.js';
 import type JsonSchemaValidatorFactory from '../../../schemaValidation/JsonSchemaValidatorFactory.js';
 
@@ -53,7 +52,7 @@ export default class VirtualDevice<
 
     protected override async applyDeviceData(update: DeviceDataUpdate<ExtractSchema<TLogic>>): Promise<DeviceDataApplyError[]> {
         try {
-            this.setDeviceData(await this.deviceLogic.applyDeviceData(this.getDeviceData(), update));
+            this.data = await this.deviceLogic.applyDeviceData(this.getDeviceData(), update);
         } catch (e: unknown) {
             return [{ path: '/', message: normalizeError(e).message }];
         }
@@ -67,7 +66,7 @@ export default class VirtualDevice<
 
     protected override async doRefresh(): Promise<void> {
         try {
-            this.setDeviceData(await this.deviceLogic.refresh(this.getDeviceData()));
+            this.data = await this.deviceLogic.refresh(this.getDeviceData());
         } catch (e: unknown) {
             const error = normalizeError(e);
             this.state = DeviceState.error;
@@ -78,14 +77,5 @@ export default class VirtualDevice<
 
             throw error;
         }
-    }
-
-    /**
-     * Replaces the data with the data computed by the logic, including read-only attributes.
-     * @throws DeviceDataValidationError if the data does not match the schema.
-     */
-    private setDeviceData(data: Static<ExtractSchema<TLogic>>): void {
-        this.validateCandidate(data);
-        this.data = data;
     }
 }

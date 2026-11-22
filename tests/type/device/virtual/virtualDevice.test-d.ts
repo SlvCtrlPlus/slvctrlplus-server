@@ -38,10 +38,6 @@ void tts.updateDeviceData({ foo: 1 });
 // @ts-expect-error wrong value type
 void tts.updateDeviceData({ queuing: 'yes' });
 
-// data is only replaced by the device itself, not via its public API
-// @ts-expect-error setDeviceData is private
-tts.setDeviceData({ speaking: true });
-
 declare const randomGenerator: VirtualDevice<RandomGeneratorVirtualDeviceLogic>;
 
 expectTypeOf(randomGenerator.getDeviceData().value).toEqualTypeOf<number>();

@@ -283,12 +283,13 @@ export default abstract class Device<
      * Apply a partial attribute update (template method). Updates are queued and run one after the other,
      * each one validated against the data left by the previous one.
      *
-     * 1. Reject writes to read-only attributes
-     * 2. Build a merged candidate via `buildCandidate` (overridable for transition-aware merges)
-     * 3. Validate the candidate against the current schema (ajv, x-keywords active)
-     * 4. If invalid → throw `DeviceDataValidationError` (zero device messages sent)
-     * 5. If valid → delegate to `applyDeviceData` for ordered side-effects (device is busy meanwhile)
-     * 6. Return result envelope
+     * 1. Get the schema the device data will have after the update via `schemaFor(update)`
+     * 2. Reject writes to read-only attributes
+     * 3. Deep-merge the update onto `candidateBase(update)`
+     * 4. Validate the candidate against the schema of step 1 (ajv, x-keywords active)
+     * 5. If invalid → throw `DeviceDataValidationError` (zero device messages sent)
+     * 6. If valid → delegate to `applyDeviceData` for ordered side-effects (device is busy meanwhile)
+     * 7. Return result envelope
      * @throws DeviceDataValidationError if the update writes read-only attributes or the merged candidate fails schema validation.
      * @throws Error if the device is closing or closed when the update's turn comes.
      */
@@ -297,18 +298,21 @@ export default abstract class Device<
     }
 
     /**
-     * Build a merged candidate from the current state + incoming update for pre-validation.
-     * Deep-merges `candidateBase(update)` with the update (objects merged, scalars/arrays replaced).
+     * The schema the device data will have after `update` is applied; the update is validated against it.
+     * Default: the current schema. Override for devices whose schema depends on their data (e.g. a mode).
+     * The update is not validated yet. May query the device, but must not change it.
+     * `applyDeviceData` still has to switch to the new schema via `updateAttributesSchema`, once the change succeeded
+     * on the device. Switching to the very schema returned here reuses its compiled schema.
      */
-    protected buildCandidate(update: DeviceDataUpdate<TAttributesSchema>): unknown {
-        return Device.deepMerge(this.candidateBase(update), update);
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    protected async schemaFor(update: DeviceDataUpdate<TAttributesSchema>): Promise<TAttributesSchema> {
+        return Promise.resolve(this.dataSchema);
     }
 
     /**
-     * The base state the update is merged onto.
-     * Default: clone of current attributes.
-     * Override to reshape the base for state transitions (e.g. add/remove groups when a
-     * discriminant flips in a union schema).
+     * The stored data the update is merged onto for validation. Called after `schemaFor(update)`.
+     * Default: the current data. Override to leave out stored values the schema after the update
+     * doesn't have, or to add values it requires (e.g. when a mode changes).
      */
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     protected candidateBase(update: DeviceDataUpdate<TAttributesSchema>): Static<TAttributesSchema> {
@@ -341,25 +345,6 @@ export default abstract class Device<
         this.validator = this.validatorFactory.create(schema);
     }
 
-    /** @throws DeviceDataValidationError if the candidate does not match the current schema. */
-    protected validateCandidate(candidate: unknown): void {
-        if (this.validator.validate(candidate)) {
-            return;
-        }
-
-        const validationErrors = this.validator.getValidationErrors().map(
-            (err): DeviceDataApplyError => ({
-                path: err.instancePath || '/',
-                message: err.message ?? 'validation failed',
-            }),
-        );
-
-        throw new DeviceDataValidationError(
-            `Attribute update failed validation: ${this.validator.getValidationErrors().map(e => e.message).join(', ')}`,
-            validationErrors,
-        );
-    }
-
     protected updateLastRefresh(): void
     {
         this.lastRefresh = new Date();
@@ -388,7 +373,8 @@ export default abstract class Device<
             throw new Error('Cannot update device as it is closed or closing');
         }
 
-        const readOnlyPaths = Device.findReadOnlyPaths(this.dataSchema, update, '');
+        const schema = await this.schemaFor(update);
+        const readOnlyPaths = Device.findReadOnlyPaths(schema, update, '');
 
         if (readOnlyPaths.length > 0) {
             throw new DeviceDataValidationError(
@@ -397,27 +383,48 @@ export default abstract class Device<
             );
         }
 
-        this.validateCandidate(this.buildCandidate(update));
-
-        const previousState = this.state;
-        this.state = DeviceState.busy;
-        let errors: DeviceDataApplyError[];
+        const validator = schema === this.dataSchema ? this.validator : this.validatorFactory.create(schema);
 
         try {
-            errors = await this.applyDeviceData(update);
+            const candidate = Device.deepMerge(this.candidateBase(update), update);
+
+            if (!validator.validate(candidate)) {
+                const validationErrors = validator.getValidationErrors();
+
+                throw new DeviceDataValidationError(
+                    `Attribute update failed validation: ${validationErrors.map(e => e.message).join(', ')}`,
+                    validationErrors.map((err): DeviceDataApplyError => ({
+                        path: err.instancePath || '/',
+                        message: err.message ?? 'validation failed',
+                    })),
+                );
+            }
+
+            const previousState = this.state;
+            this.state = DeviceState.busy;
+            let errors: DeviceDataApplyError[];
+
+            try {
+                errors = await this.applyDeviceData(update);
+            } finally {
+                // a close started meanwhile keeps its state
+                if (undefined === this.closePromise) {
+                    this.state = previousState;
+                }
+            }
+
+            this.updateLastRefresh();
+
+            return {
+                deviceData: this.getDeviceData(),
+                errors,
+            };
         } finally {
-            // a close started meanwhile keeps its state
-            if (undefined === this.closePromise) {
-                this.state = previousState;
+            // kept if `applyDeviceData` switched to the schema, as its validator shares the compiled schema
+            if (validator !== this.validator && schema !== this.dataSchema) {
+                validator.dispose();
             }
         }
-
-        this.updateLastRefresh();
-
-        return {
-            deviceData: this.getDeviceData(),
-            errors,
-        };
     }
 
     private async performClose(): Promise<void>

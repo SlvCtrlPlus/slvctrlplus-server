@@ -19,12 +19,17 @@ class SchemaTestDevice extends Device<DeviceSchema> {
 
     public readonly validators: MockProxy<JsonSchemaValidator<TSchema>>[];
 
+    /** Result of all validators created from now on. */
+    public readonly validation: { valid: boolean };
+
     public constructor(schema: DeviceSchema, data: DeviceAttributeValues) {
         const validators: MockProxy<JsonSchemaValidator<TSchema>>[] = [];
+        const validation = { valid: true };
         const validatorFactory = mock<JsonSchemaValidatorFactory>();
         validatorFactory.create.mockImplementation(() => {
             const validator = mock<JsonSchemaValidator<TSchema>>();
-            validator.validate.mockReturnValue(true);
+            validator.validate.mockImplementation(() => validation.valid);
+            validator.getValidationErrors.mockReturnValue([]);
             validators.push(validator);
 
             return validator;
@@ -44,6 +49,11 @@ class SchemaTestDevice extends Device<DeviceSchema> {
         );
 
         this.validators = validators;
+        this.validation = validation;
+    }
+
+    public get schema(): DeviceSchema {
+        return this.dataSchema;
     }
 
     public replaceSchema(schema: DeviceSchema): void {
@@ -54,12 +64,24 @@ class SchemaTestDevice extends Device<DeviceSchema> {
 
     public readonly refreshed = vi.fn<() => Promise<void>>(async () => Promise.resolve());
 
+    public schemaAfterUpdate: DeviceSchema | undefined;
+
     public markAsFailed(): void {
         this.state = DeviceState.error;
     }
 
+    protected override async schemaFor(update: DeviceDataUpdate<DeviceSchema>): Promise<DeviceSchema> {
+        return this.schemaAfterUpdate ?? super.schemaFor(update);
+    }
+
+    public switchToSchemaAfterUpdate = false;
+
     protected override async applyDeviceData(update: DeviceDataUpdate<DeviceSchema>): Promise<DeviceDataApplyError[]> {
         await this.applied(update);
+
+        if (this.switchToSchemaAfterUpdate && undefined !== this.schemaAfterUpdate) {
+            this.updateAttributesSchema(this.schemaAfterUpdate);
+        }
 
         return [];
     }
@@ -291,6 +313,63 @@ describe('Device', () => {
             await expect(refreshing).rejects.toThrow('Cannot refresh device as it is closed or closing');
             expect(device.refreshed).not.toHaveBeenCalled();
             await close;
+        });
+    });
+
+    describe('schemaFor', () => {
+        const currentSchema = Type.Object({ level: intProperty({ label: 'Level' }) });
+        const schemaAfterUpdate = Type.Object({
+            level: intProperty({ label: 'Level' }),
+            battery: readOnlyProperty(intProperty({ label: 'Battery' })),
+        });
+
+        it('validates the update against the schema after the update with a validator disposed afterwards', async () => {
+            const device = new SchemaTestDevice(currentSchema, { level: 1 });
+            device.schemaAfterUpdate = schemaAfterUpdate;
+
+            await device.updateDeviceData({ level: 2 });
+
+            const [currentValidator, updateValidator] = device.validators;
+            expect(device.validators).toHaveLength(2);
+            expect(currentValidator?.validate).not.toHaveBeenCalled();
+            expect(updateValidator?.validate).toHaveBeenCalledWith({ level: 2 });
+            expect(updateValidator?.dispose).toHaveBeenCalledOnce();
+            expect(currentValidator?.dispose).not.toHaveBeenCalled();
+            expect(device.applied).toHaveBeenCalledWith({ level: 2 });
+        });
+
+        it('keeps the compiled schema after the update when the device switches to it', async () => {
+            const device = new SchemaTestDevice(currentSchema, { level: 1 });
+            device.schemaAfterUpdate = schemaAfterUpdate;
+            device.switchToSchemaAfterUpdate = true;
+
+            await device.updateDeviceData({ level: 2 });
+
+            const [previousValidator, updateValidator, currentValidator] = device.validators;
+            expect(device.schema).toBe(schemaAfterUpdate);
+            expect(previousValidator?.dispose).toHaveBeenCalledOnce();
+            expect(updateValidator?.dispose).not.toHaveBeenCalled();
+            expect(currentValidator?.dispose).not.toHaveBeenCalled();
+        });
+
+        it('rejects an update that does not match the schema after the update without applying it', async () => {
+            const device = new SchemaTestDevice(currentSchema, { level: 1 });
+            device.schemaAfterUpdate = schemaAfterUpdate;
+            device.validation.valid = false;
+
+            await expect(device.updateDeviceData({ level: 2 })).rejects.toThrow(DeviceDataValidationError);
+            expect(device.applied).not.toHaveBeenCalled();
+            expect(device.validators[1]?.dispose).toHaveBeenCalledOnce();
+        });
+
+        it('rejects writes to attributes that are read-only in the schema after the update', async () => {
+            const device = new SchemaTestDevice(currentSchema, { level: 1 });
+            device.schemaAfterUpdate = schemaAfterUpdate;
+
+            await expect(device.updateDeviceData({ battery: 10 })).rejects.toMatchObject({
+                validationErrors: [{ path: '/battery' }],
+            });
+            expect(device.applied).not.toHaveBeenCalled();
         });
     });
 
