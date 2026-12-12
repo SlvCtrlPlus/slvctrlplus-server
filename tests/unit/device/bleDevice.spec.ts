@@ -2,29 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { Peripheral, PeripheralState } from '@stoprocent/noble';
 import { Type } from '@sinclair/typebox';
-import type { TObject, TSchema } from '@sinclair/typebox';
+import type { TObject } from '@sinclair/typebox';
 import EventEmitter from 'events';
 import { DeviceId } from '../../../src/device/deviceId.js';
 import BleDevice from '../../../src/device/bleDevice.js';
-import type { DeviceUpdateError, DeviceUpdate } from '../../../src/device/device.js';
+import type { UpdateHandlers } from '../../../src/device/device.js';
 import type { NoDeviceConfig } from '../../../src/device/deviceConfig.js';
 import Logger from '../../../src/logging/Logger.js';
 import DeviceState from '../../../src/device/deviceState.js';
 import { DeviceEvent } from '../../../src/device/device.js';
 import BleUartDeviceTransport from '../../../src/device/transport/bleDeviceTransport.js';
-import type JsonSchemaValidatorFactory from '../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
-import type JsonSchemaValidator from '../../../src/schemaValidation/JsonSchemaValidator.js';
-
-function createMockValidatorFactory(): JsonSchemaValidatorFactory {
-    const mockValidator = mock<JsonSchemaValidator<TSchema>>();
-    mockValidator.validate.mockReturnValue(true);
-    mockValidator.getValidationErrors.mockReturnValue([]);
-
-    const factory = mock<JsonSchemaValidatorFactory>();
-    factory.create.mockReturnValue(mockValidator);
-
-    return factory;
-}
+import { createValidatorFactory } from '../schemaValidation/createValidatorFactory.js';
 
 class TestBleDevice extends BleDevice<TObject, NoDeviceConfig> {
     public constructor(
@@ -42,15 +30,15 @@ class TestBleDevice extends BleDevice<TObject, NoDeviceConfig> {
             peripheral,
             Type.Object({}),
             {},
-            createMockValidatorFactory(),
+            createValidatorFactory(),
             {},
             eventEmitter,
             logger,
         );
     }
 
-    protected override async applyUpdate(_update: DeviceUpdate<TObject>): Promise<DeviceUpdateError[]> {
-        throw new Error('Not implemented');
+    protected override updateHandlers(): UpdateHandlers<TObject> {
+        return {};
     }
 }
 

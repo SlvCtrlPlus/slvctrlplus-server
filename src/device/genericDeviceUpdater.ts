@@ -2,7 +2,8 @@ import type { AnyDevice, AnyDeviceUpdate, DeviceUpdateResult } from './device.js
 import type DeviceUpdaterInterface from './updater/deviceUpdaterInterface.js';
 import type Logger from '../logging/Logger.js';
 import { logError } from '../util/error.js';
-import DeviceUpdateValidationError from './deviceUpdateValidationError.js';
+import DeviceClosedError from './deviceClosedError.js';
+import DeviceState from './deviceState.js';
 
 export default class GenericDeviceUpdater implements DeviceUpdaterInterface
 {
@@ -29,25 +30,33 @@ export default class GenericDeviceUpdater implements DeviceUpdaterInterface
                 this.logger.info(`${deviceLogMsg} -> done`);
             }
 
-            this.failedMessageCountPerDevice.delete(device.getDeviceId);
+            // attributes not sent because the device started closing are no failure either
+            const closing = device.getState === DeviceState.closing || device.getState === DeviceState.closed;
+
+            if (!closing && result.errors.some(error => error.reason === 'failed')) {
+                this.countFailedUpdate(device);
+            } else {
+                this.failedMessageCountPerDevice.delete(device.getDeviceId);
+            }
 
             return result;
         } catch (e: unknown) {
-            // Validation errors propagate to callers (controller → 400)
-            if (e instanceof DeviceUpdateValidationError) {
-                throw e;
-            }
-
-            logError(this.logger, `${deviceLogMsg} -> failed`, e);
-
-            const failedMessageCount = (this.failedMessageCountPerDevice.get(device.getDeviceId) ?? 0) + 1;
-            this.failedMessageCountPerDevice.set(device.getDeviceId, failedMessageCount);
-
-            if (failedMessageCount % 10 === 0) {
-                this.logger.warn(`Device ${device.getDeviceId} has ${failedMessageCount} failed update attempts`);
+            // expected while the device disconnects, so not a failure
+            if (!(e instanceof DeviceClosedError)) {
+                logError(this.logger, `${deviceLogMsg} -> failed`, e);
+                this.countFailedUpdate(device);
             }
 
             throw e;
+        }
+    }
+
+    private countFailedUpdate(device: AnyDevice): void {
+        const failedMessageCount = (this.failedMessageCountPerDevice.get(device.getDeviceId) ?? 0) + 1;
+        this.failedMessageCountPerDevice.set(device.getDeviceId, failedMessageCount);
+
+        if (failedMessageCount % 10 === 0) {
+            this.logger.warn(`Device ${device.getDeviceId} has ${failedMessageCount} failed update attempts`);
         }
     }
 }

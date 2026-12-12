@@ -1,7 +1,7 @@
 import { Exclude } from 'class-transformer';
 import type EventEmitter from 'events';
-import type { DeviceUpdateError, DeviceUpdate, DeviceUpdateResult, DeviceInfo } from '../../device.js';
-import { applyUpdateHandlers, DeviceEvent } from '../../device.js';
+import type { DeviceUpdate, DeviceUpdateResult, DeviceInfo, UpdateHandlers } from '../../device.js';
+import { DeviceEvent } from '../../device.js';
 import type { NoDeviceConfig } from '../../deviceConfig.js';
 import type { Peripheral } from '@stoprocent/noble';
 import type Logger from '../../../logging/Logger.js';
@@ -68,13 +68,16 @@ export default class AiroticDevice extends BleDevice<AiroticAttributesSchema, Ai
     }
 
     public override async doClose(): Promise<void> {
-        if (this.breathTimeoutHandle !== null) {
-            clearTimeout(this.breathTimeoutHandle);
-            this.breathTimeoutHandle = null;
+        try {
+            await super.doClose();
+            await this.transport.close();
+        } finally {
+            // after the transport is closed, so a breath received meanwhile can't start a new timeout
+            if (this.breathTimeoutHandle !== null) {
+                clearTimeout(this.breathTimeoutHandle);
+                this.breathTimeoutHandle = null;
+            }
         }
-
-        await super.doClose();
-        await this.transport.close();
     }
 
     public override async updateDeviceData(
@@ -89,17 +92,17 @@ export default class AiroticDevice extends BleDevice<AiroticAttributesSchema, Ai
         return result;
     }
 
-    protected override async applyUpdate(update: DeviceUpdate<AiroticAttributesSchema>): Promise<DeviceUpdateError[]> {
-        return applyUpdateHandlers(update, {
-            restColor: async color => {
+    protected override updateHandlers(): UpdateHandlers<AiroticAttributesSchema> {
+        return {
+            restColor: async (color): Promise<void> => {
                 await this.sendColor(AiroticProtocol.createSelectRestColorMessage(), color);
                 this.data.restColor = color;
             },
-            breathInColor: async color => {
+            breathInColor: async (color): Promise<void> => {
                 await this.sendColor(AiroticProtocol.createSelectBreathInColorMessage(), color);
                 this.data.breathInColor = color;
             },
-            resetColors: async resetColors => {
+            resetColors: async (resetColors): Promise<void> => {
                 if (!resetColors) {
                     return;
                 }
@@ -108,7 +111,7 @@ export default class AiroticDevice extends BleDevice<AiroticAttributesSchema, Ai
                 this.data.restColor = DEFAULT_REST_COLOR;
                 this.data.breathInColor = DEFAULT_BREATH_IN_COLOR;
             },
-            reboot: async reboot => {
+            reboot: async (reboot): Promise<void> => {
                 if (!reboot) {
                     return;
                 }
@@ -117,7 +120,7 @@ export default class AiroticDevice extends BleDevice<AiroticAttributesSchema, Ai
                 await sleep(SLEEP_BETWEEN_COMMANDS_MS);
                 this.rebootRequested = true;
             },
-        });
+        };
     }
 
     private async sendColor(selectColorMessage: AiroticProtocolMessageWithoutResponse, color: string): Promise<void> {
@@ -145,18 +148,17 @@ export default class AiroticDevice extends BleDevice<AiroticAttributesSchema, Ai
         });
 
         if (dataStr === '*B') {
-            this.recordBreath();
+            const breathTimestamp = Date.now();
+            this.resetBreathTimeout();
+            this.enqueue(() => {
+                this.recordBreath(breathTimestamp);
+            });
         }
     }
 
-    private recordBreath(): void {
-        const now = Date.now();
-
-        this.breathTimestamps.push(now);
-
-        this.resetBreathTimeout();
-        this.recalculateBreathsPerMin();
-        this.updateLastRefresh();
+    private recordBreath(timestamp: number): void {
+        this.breathTimestamps.push(timestamp);
+        this.recalculateBreathsPerMin(timestamp);
     }
 
     private resetBreathTimeout(): void {
@@ -165,16 +167,16 @@ export default class AiroticDevice extends BleDevice<AiroticAttributesSchema, Ai
         }
 
         this.breathTimeoutHandle = setTimeout(() => {
-            this.breathTimestamps.length = 0;
-            delete this.data.breathsPerMin;
-            delete this.data.bpmTrend;
-            this.updateLastRefresh();
             this.breathTimeoutHandle = null;
+            this.enqueue(() => {
+                this.breathTimestamps.length = 0;
+                delete this.data.breathsPerMin;
+                delete this.data.bpmTrend;
+            });
         }, BREATH_TIMEOUT_MS);
     }
 
-    private recalculateBreathsPerMin(): void {
-        const now = Date.now();
+    private recalculateBreathsPerMin(now: number): void {
         const cutoff = now - BREATH_WINDOW_MS;
 
         let first = this.breathTimestamps[0];

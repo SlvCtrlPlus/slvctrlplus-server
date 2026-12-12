@@ -1,7 +1,11 @@
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
-import { zc95AttributesSchema } from '../../../../../src/device/protocol/zc95/zc95AttributesSchema.js';
-import { Zc95DevicePowerChannelIndex } from '../../../../../src/device/protocol/zc95/zc95Device.js';
+import {
+    zc95ActivePatternSchema,
+    zc95AttributesSchema,
+    zc95AttributesSchemaWithPowerLimits,
+} from '../../../../../src/device/protocol/zc95/zc95AttributesSchema.js';
+import type { Zc95AttributesSchema, Zc95StartedAttributesSchema } from '../../../../../src/device/protocol/zc95/zc95AttributesSchema.js';
 import { registerAttributeSchemaKeywords } from '../../../../../src/device/attribute/attributeSchemaKeywords.js';
 import JsonSchemaValidatorFactory from '../../../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
 
@@ -35,102 +39,97 @@ describe('zc95AttributesSchema', () => {
         ],
     };
 
-    const buildSchema = () => zc95AttributesSchema({
-        patterns: [
-            { Type: 'PatternDetail', Id: 0, Name: 'Waves' },
-            { Type: 'PatternDetail', Id: 1, Name: 'Pulse' },
-        ],
-        activePatternMenuItems: [minMaxMenuItem, multiChoiceMenuItem],
-        powerChannels: [
-            { channel: Zc95DevicePowerChannelIndex.One, powerLimit: 85 },
-            { channel: Zc95DevicePowerChannelIndex.Two, powerLimit: 85 },
-            { channel: Zc95DevicePowerChannelIndex.Three, powerLimit: 85 },
-            { channel: Zc95DevicePowerChannelIndex.Four, powerLimit: 85 },
-        ],
+    const activePattern = zc95ActivePatternSchema([
+        { Type: 'PatternDetail', Id: 0, Name: 'Waves' },
+        { Type: 'PatternDetail', Id: 1, Name: 'Pulse' },
+    ]);
+
+    const buildStoppedSchema = () => zc95AttributesSchema({ activePattern, patternStarted: false });
+
+    const buildStartedSchema = () => zc95AttributesSchema({
+        activePattern,
+        patternStarted: true,
+        patternMenuItems: [minMaxMenuItem, multiChoiceMenuItem],
+        powerLimits: undefined,
     });
 
-    // Schema is Type.Union([stopped, started]) — stopped at index 0, started at index 1.
-    const getStoppedBranch = (schema: ReturnType<typeof buildSchema>) => {
-        const branch = schema.anyOf[0];
-        if (branch === undefined) throw new Error('stopped branch missing');
-        return branch;
-    };
-    const getStartedBranch = (schema: ReturnType<typeof buildSchema>) => {
-        const branch = schema.anyOf[1];
-        if (branch === undefined) throw new Error('started branch missing');
-        return branch;
+    const isStartedSchema = (schema: Zc95AttributesSchema): schema is Zc95StartedAttributesSchema => 'patternAttributes' in schema.properties;
+
+    const buildSchema = () => {
+        const started = buildStartedSchema();
+        if (!isStartedSchema(started)) throw new Error('started schema expected');
+        return zc95AttributesSchemaWithPowerLimits(started, { 1: 85, 2: 85, 3: 85, 4: 85 });
     };
 
-    it('produces a union schema with stopped and started branches', () => {
-        const schema = buildSchema();
+    it('produces one object schema per state', () => {
+        expect(Object.keys(buildStoppedSchema().properties)).toStrictEqual(['activePattern', 'patternStarted']);
+        expect(Object.keys(buildStartedSchema().properties)).toStrictEqual(['activePattern', 'patternStarted', 'patternAttributes']);
+        expect(Object.keys(buildSchema().properties)).toStrictEqual(['activePattern', 'patternStarted', 'patternAttributes', 'powerChannels']);
+    });
 
-        expect(schema.anyOf).toHaveLength(2);
-        expect(getStoppedBranch(schema)).toBeDefined();
-        expect(getStartedBranch(schema)).toBeDefined();
+    it('makes patternStarted a boolean in every state', () => {
+        expect(buildStoppedSchema().properties.patternStarted).toMatchObject({ type: 'boolean' });
+        expect(buildStartedSchema().properties.patternStarted).toMatchObject({ type: 'boolean' });
     });
 
     it('maps a MIN_MAX menu item to a range-shaped property nested in patternAttributes', () => {
-        const schema = buildSchema();
-        const started = getStartedBranch(schema);
-
-        expect(started.properties.patternAttributes.properties[1]).toMatchObject({
-            type: 'integer',
-            'x-label': 'Pulse Width',
-            'x-group': 0,
-            'x-uom': 'µs',
-            minimum: 20,
-            maximum: 2000,
-            'x-increment-step': 10,
-            default: 150,
+        expect(buildStartedSchema().properties).toMatchObject({
+            patternAttributes: {
+                properties: {
+                    1: {
+                        type: 'integer',
+                        'x-label': 'Pulse Width',
+                        'x-group': 0,
+                        'x-uom': 'µs',
+                        minimum: 20,
+                        maximum: 2000,
+                        'x-increment-step': 10,
+                        default: 150,
+                    },
+                },
+            },
         });
     });
 
     it('maps a MULTI_CHOICE menu item to a labeled-enum shaped property nested in patternAttributes', () => {
-        const schema = buildSchema();
-        const started = getStartedBranch(schema);
-
-        expect(started.properties.patternAttributes.properties[2]).toMatchObject({
-            type: 'integer',
-            'x-label': 'Waveform',
-            'x-group': 1,
-            default: 0,
-            oneOf: [
-                { const: 0, 'x-label': 'Sine' },
-                { const: 1, 'x-label': 'Square' },
-            ],
+        expect(buildStartedSchema().properties).toMatchObject({
+            patternAttributes: {
+                properties: {
+                    2: {
+                        type: 'integer',
+                        'x-label': 'Waveform',
+                        'x-group': 1,
+                        default: 0,
+                        oneOf: [
+                            { const: 0, 'x-label': 'Sine' },
+                            { const: 1, 'x-label': 'Square' },
+                        ],
+                    },
+                },
+            },
         });
     });
 
-    it('maps the pattern list to the activePattern choices on both branches', () => {
-        const schema = buildSchema();
-        const stopped = getStoppedBranch(schema);
-        const started = getStartedBranch(schema);
-
-        const expectedChoices = {
+    it('maps the pattern list to the activePattern choices', () => {
+        expect(activePattern).toMatchObject({
             oneOf: [
                 { const: 0, 'x-label': 'Waves' },
                 { const: 1, 'x-label': 'Pulse' },
             ],
-        };
-
-        expect(stopped.properties.activePattern).toMatchObject(expectedChoices);
-        expect(started.properties.activePattern).toMatchObject(expectedChoices);
+        });
+        expect(buildStoppedSchema().properties.activePattern).toBe(activePattern);
+        expect(buildStartedSchema().properties.activePattern).toBe(activePattern);
     });
 
-    it('maps power channels to bounded range properties nested in powerChannels', () => {
-        const schema = buildSchema();
-        const started = getStartedBranch(schema);
-
-        // When all 4 power channels are provided, the started branch includes powerChannels.
-        // Since the input always has power channels, the schema uses a single started branch
-        // with powerChannels guaranteed — narrow via expect + destructure.
-        expect('powerChannels' in started.properties).toBe(true);
-
-        // The above assertion guarantees powerChannels exists; access it from the raw object
-        const startedProperties = started.properties;
-        const powerChannels = Reflect.get(startedProperties, 'powerChannels') as { properties: Record<string, unknown> };
-        expect(powerChannels.properties[1]).toMatchObject({ type: 'integer', minimum: 0, maximum: 85 });
-        expect(powerChannels.properties[4]).toMatchObject({ type: 'integer', minimum: 0, maximum: 85 });
+    it('maps power limits to bounded range properties nested in powerChannels', () => {
+        expect(buildSchema().properties).toMatchObject({
+            powerChannels: {
+                properties: {
+                    1: { type: 'integer', minimum: 0, maximum: 85 },
+                    4: { type: 'integer', minimum: 0, maximum: 85 },
+                },
+            },
+        });
     });
 
     it('validates a started value object that satisfies all bounds and choices', () => {
@@ -147,7 +146,7 @@ describe('zc95AttributesSchema', () => {
     });
 
     it('validates a stopped value object', () => {
-        const validator = jsonSchemaValidatorFactory.create(buildSchema());
+        const validator = jsonSchemaValidatorFactory.create(buildStoppedSchema());
 
         const isValid = validator.validate({
             activePattern: 0,
@@ -184,7 +183,7 @@ describe('zc95AttributesSchema', () => {
     });
 
     it('rejects unknown properties in the top-level object', () => {
-        const validator = jsonSchemaValidatorFactory.create(buildSchema());
+        const validator = jsonSchemaValidatorFactory.create(buildStoppedSchema());
 
         const isValid = validator.validate({
             activePattern: 0,

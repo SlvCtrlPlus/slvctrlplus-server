@@ -3,7 +3,9 @@ import type DeviceUpdaterInterface from '../device/updater/deviceUpdaterInterfac
 import type { DeviceUpdateAck, DeviceUpdateData } from './types.js';
 import type Logger from '../logging/Logger.js';
 import { logError } from '../util/error.js';
-import DeviceUpdateValidationError from '../device/deviceUpdateValidationError.js';
+import { normalizeError } from '../util/typeUtils.js';
+import { isAnyDeviceUpdate } from '../device/device.js';
+import DeviceClosedError from '../device/deviceClosedError.js';
 
 export default class DeviceUpdateHandler
 {
@@ -23,24 +25,53 @@ export default class DeviceUpdateHandler
         this.logger = logger;
     }
 
-    public async handle(data: DeviceUpdateData, ack?: (response: DeviceUpdateAck) => void): Promise<void> {
-        const deviceId = data.deviceId;
-        const device = this.connectedDeviceRepository.getById(deviceId);
+    /** `message` and `ack` are untyped, as they come from the client as they are. */
+    public async handle(message: unknown, clientAck?: unknown): Promise<void> {
+        const ack = DeviceUpdateHandler.isAck(clientAck) ? clientAck : undefined;
 
-        if (null === device) {
+        if (!DeviceUpdateHandler.isDeviceUpdateData(message)) {
+            ack?.({ error: 'The message must contain a deviceId and data' });
             return;
         }
 
+        const deviceId = message.deviceId;
+        const device = this.connectedDeviceRepository.getById(deviceId);
+
+        if (null === device) {
+            ack?.({ error: `Device ${deviceId} not found` });
+            return;
+        }
+
+        const update: unknown = message.data;
+
+        if (!isAnyDeviceUpdate(update)) {
+            ack?.({ error: 'The update must be an object of attribute values' });
+            return;
+        }
+
+        let response: DeviceUpdateAck;
+
         try {
-            const result = await this.deviceUpdater.update(device, data.data);
-            ack?.(result);
+            response = await this.deviceUpdater.update(device, update);
         } catch (err: unknown) {
-            if (err instanceof DeviceUpdateValidationError) {
-                ack?.({ validationErrors: err.validationErrors });
-                return;
+            // expected while the device disconnects
+            if (!(err instanceof DeviceClosedError)) {
+                logError(this.logger, `Error while updating device with id ${deviceId}`, err);
             }
 
-            logError(this.logger, `Error while updating device with id ${deviceId}`, err);
+            response = { error: normalizeError(err).message };
         }
+
+        ack?.(response);
+    }
+
+    private static isAck(ack: unknown): ack is (response: DeviceUpdateAck) => void {
+        return typeof ack === 'function';
+    }
+
+    private static isDeviceUpdateData(message: unknown): message is DeviceUpdateData {
+        return typeof message === 'object' && message !== null
+            && 'deviceId' in message && typeof message.deviceId === 'string'
+            && 'data' in message;
     }
 }

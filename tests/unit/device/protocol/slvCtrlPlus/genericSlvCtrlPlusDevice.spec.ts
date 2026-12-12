@@ -9,21 +9,9 @@ import { matchStrictlyEqual } from '../../../helper/matchers.js';
 import Logger from '../../../../../src/logging/Logger.js';
 import EventEmitter from 'events';
 import { DeviceId } from '../../../../../src/device/deviceId.js';
-import type JsonSchemaValidatorFactory from '../../../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
-import type JsonSchemaValidator from '../../../../../src/schemaValidation/JsonSchemaValidator.js';
 import type { DeviceAttributeValues } from '../../../../../src/device/device.js';
-import type { TObject, TSchema } from '@sinclair/typebox';
-
-function createMockValidatorFactory(): JsonSchemaValidatorFactory {
-    const mockValidator = mock<JsonSchemaValidator<TSchema>>();
-    mockValidator.validate.mockReturnValue(true);
-    mockValidator.getValidationErrors.mockReturnValue([]);
-
-    const factory = mock<JsonSchemaValidatorFactory>();
-    factory.create.mockReturnValue(mockValidator);
-
-    return factory;
-}
+import type { TObject } from '@sinclair/typebox';
+import { createValidatorFactory } from '../../../schemaValidation/createValidatorFactory.js';
 
 describe('GenericSlvCtrlPlusDevice', () => {
 
@@ -57,7 +45,7 @@ describe('GenericSlvCtrlPlusDevice', () => {
             protocolVersion,
             schema,
             data,
-            createMockValidatorFactory(),
+            createValidatorFactory(),
             mock<EventEmitter>(),
             logger,
         );
@@ -71,12 +59,12 @@ describe('GenericSlvCtrlPlusDevice', () => {
         const schema = Type.Object({});
         const device = createDevice(schema, {}, mockProtocol, mockTransport);
 
-        // Act — send update with unknown key; applyUpdate sends 'set' and
-        // the transport will throw because no mock expectation is set up
+        // Act
         const result = await device.updateDeviceData({ nonExistent: false });
 
-        // Assert — the key is attempted but transport throws (no mock), producing an error
-        expect(result.errors.length).toBeGreaterThan(0);
+        // Assert
+        expect(result.errors).toStrictEqual([{ path: '/nonExistent', reason: 'invalid', message: 'is not an attribute of the device' }]);
+        expect(mockTransport.sendAndAwaitReceive).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -193,6 +181,7 @@ describe('GenericSlvCtrlPlusDevice', () => {
         const mockProtocol = mock<SlvCtrlProtocol>();
         const mockTransport = mock<DeviceBidirectionalTransport>();
         const mockLogger = mock<Logger>();
+        mockLogger.child.mockReturnValue(mockLogger);
 
         const schema = Type.Object({
             bool: boolProperty({ label: 'Bool' }),
@@ -214,7 +203,7 @@ describe('GenericSlvCtrlPlusDevice', () => {
             10000,
             schema,
             { bool: undefined, str: undefined },
-            createMockValidatorFactory(),
+            createValidatorFactory(),
             new EventEmitter(),
             mockLogger,
         );

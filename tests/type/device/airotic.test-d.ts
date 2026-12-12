@@ -5,7 +5,7 @@ import type { AiroticAttributeValues } from '../../../src/device/protocol/airoti
 declare const device: AiroticDevice;
 
 // --- Attribute values ---
-expectTypeOf<AiroticAttributeValues['restColor']>().toEqualTypeOf<string>();
+expectTypeOf<AiroticAttributeValues['restColor']>().toEqualTypeOf<string | undefined>();
 expectTypeOf<AiroticAttributeValues['resetColors']>().toEqualTypeOf<boolean | undefined>();
 expectTypeOf<AiroticAttributeValues['breathsPerMin']>().toEqualTypeOf<number | undefined>();
 expectTypeOf<AiroticAttributeValues['bpmTrend']>().toEqualTypeOf<'up' | 'down' | 'stable' | undefined>();

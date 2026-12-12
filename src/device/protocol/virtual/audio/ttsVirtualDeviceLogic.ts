@@ -1,6 +1,5 @@
 import VirtualDeviceLogic from '../virtualDeviceLogic.js';
-import type { VirtualDeviceSetup } from '../virtualDeviceLogic.js';
-import type { DeviceUpdate } from '../../../device.js';
+import type { VirtualDeviceSetup, VirtualDeviceUpdateHandlers } from '../virtualDeviceLogic.js';
 import say from 'say';
 import type Logger from '../../../../logging/Logger.js';
 import type { TtsVirtualDeviceConfig } from './ttsVirtualDeviceConfig.js';
@@ -44,25 +43,30 @@ export default class TtsVirtualDeviceLogic extends VirtualDeviceLogic<
         return TtsVirtualDeviceLogic.REFRESH_INTERVAL_MS;
     }
 
-    public override async applyUpdate(
-        data: TtsAttributeValues,
-        update: DeviceUpdate<TtsAttributesSchema>,
-    ): Promise<TtsAttributeValues> {
-        // text is write-only: it's queued, not part of the device data
-        const { text, ...settings } = update;
-        const newData = { ...data, ...settings };
+    /** `queuing` first, so a text sent together with it is queued according to the new setting. */
+    public override updateHandlers(): VirtualDeviceUpdateHandlers<TtsAttributesSchema> {
+        return {
+            queuing: async (queuing, data) => Promise.resolve({ ...data, queuing }),
+            // text is write-only: it's queued, not part of the device data
+            text: async (text, data): Promise<TtsAttributeValues> => {
+                if (!data.queuing) {
+                    this.ttsEntries = [];
+                    this.stopSpeaking();
+                }
 
-        if (undefined !== text) {
-            if (!newData.queuing) {
-                this.ttsEntries = [];
-                this.stopSpeaking();
-            }
+                this.ttsEntries.push(text);
+                this.speakNext();
 
-            this.ttsEntries.push(text);
-            this.speakNext();
-        }
+                return this.refresh(data);
+            },
+        };
+    }
 
-        return this.refresh(newData);
+    public override async close(): Promise<void> {
+        this.ttsEntries = [];
+        this.stopSpeaking();
+
+        return Promise.resolve();
     }
 
     public override async refresh(data: TtsAttributeValues): Promise<TtsAttributeValues> {

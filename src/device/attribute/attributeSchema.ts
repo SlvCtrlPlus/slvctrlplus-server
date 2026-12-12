@@ -40,9 +40,11 @@ export const boolProperty = (options: CommonAttributeOptions & {
 
 export const strProperty = (options: CommonAttributeOptions & {
     default?: string;
+    pattern?: string;
 }): TString => Type.String({
     ...commonKeywords(options),
     ...(options.default !== undefined ? { default: options.default } : {}),
+    ...(options.pattern !== undefined ? { pattern: options.pattern } : {}),
 });
 
 /** Numeric schemas that support range constraints. */
@@ -73,16 +75,26 @@ export const rangeProperty = <T extends NumberMemberSchema>(base: T, options: {
 
 /**
  * Enhances a property with a fixed set of labeled choices (rendered as JSON Schema `oneOf`).
+ * Choices with the same value are listed once (with the first label), as `oneOf` rejects a value matching
+ * more than one choice. Without choices, the property stays as it is, as `oneOf` must not be empty.
  * @example
  * listProperty(intProperty({ label: 'Mode' }), { choices: [{ value: 0, label: 'Off' }] })
  * listProperty(strProperty({ label: 'Color' }), { choices: [{ value: 'red', label: 'Red' }] })
  */
 export const listProperty = <T extends ListableMemberSchema>(base: T, options: {
     choices: Choice<T>[];
-}): T => ({
-    ...base,
-    oneOf: options.choices.map((choice): object => ({ 'const': choice.value, 'x-label': choice.label })),
-});
+}): T => {
+    const choices = options.choices.filter((choice, index) => options.choices.findIndex(other => other.value === choice.value) === index);
+
+    if (choices.length === 0) {
+        return base;
+    }
+
+    return {
+        ...base,
+        oneOf: choices.map((choice): object => ({ 'const': choice.value, 'x-label': choice.label })),
+    };
+};
 
 /**
  * Like `listProperty`, but for choices known at compile time: the attribute's type is the union of

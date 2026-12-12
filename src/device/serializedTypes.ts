@@ -13,7 +13,7 @@ type SerializedDeviceBase = {
     lastRefresh: Date | undefined;
     /** JSON Schema describing the device's attribute shape, validation rules, and metadata. */
     attributesSchema: JsonObject;
-    /** Flat key→value map of current attribute state. */
+    /** Current attribute values, keyed by attribute name. */
     attributes: Record<string, unknown>;
     config: Record<string, unknown>;
 };

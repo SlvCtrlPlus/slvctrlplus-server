@@ -1,4 +1,4 @@
-import type { DeviceUpdate, DeviceSchema } from '../../device.js';
+import type { DeviceUpdate, DeviceSchema, UpdateHandlerMap } from '../../device.js';
 import type { AnyDeviceConfig, NoDeviceConfig } from '../../deviceConfig.js';
 import type { Static, TObject } from '@sinclair/typebox';
 
@@ -16,6 +16,10 @@ export type ExtractConfig<TLogic extends VirtualDeviceLogic<DeviceSchema, AnyDev
     TLogic extends VirtualDeviceLogic<DeviceSchema, infer TConfig extends AnyDeviceConfig>
         ? TConfig
         : never;
+
+/** One handler per writable attribute: gets the value and the current data, returns the new data. */
+export type VirtualDeviceUpdateHandlers<TAttributesSchema extends DeviceSchema> =
+    UpdateHandlerMap<DeviceUpdate<TAttributesSchema>, [data: Static<TAttributesSchema>], Static<TAttributesSchema>>;
 
 export type AnyVirtualDeviceLogic = VirtualDeviceLogic<DeviceSchema, AnyDeviceConfig>;
 
@@ -45,19 +49,6 @@ export default abstract class VirtualDeviceLogic<
     }
 
     /**
-     * Carries out a validated client update.
-     * @returns the new data. Default: the update merged into the current data. Logics with write-only
-     * attributes override this, as those are not part of the data.
-     */
-    // eslint-disable-next-line @typescript-eslint/class-methods-use-this
-    public async applyUpdate(
-        data: Static<TAttributesSchema>,
-        update: DeviceUpdate<TAttributesSchema>,
-    ): Promise<Static<TAttributesSchema>> {
-        return Promise.resolve({ ...data, ...update });
-    }
-
-    /**
      * Called every `refreshInterval` ms.
      * @returns the new data. Default: the current data.
      */
@@ -73,4 +64,7 @@ export default abstract class VirtualDeviceLogic<
     }
 
     public abstract configureDevice(): VirtualDeviceSetup<TAttributesSchema>;
+
+    /** Run in this order, see `Device.updateDeviceData`. */
+    public abstract updateHandlers(): VirtualDeviceUpdateHandlers<TAttributesSchema>;
 }

@@ -1,5 +1,4 @@
-import type { DeviceUpdateError, DeviceUpdate, DeviceInfo } from '../../device.js';
-import { applyUpdateHandlers } from '../../device.js';
+import type { DeviceInfo, UpdateHandlers } from '../../device.js';
 import type { Estim2bCommand, EStim2bStatus } from './estim2bProtocol.js';
 import type EStim2bProtocol from './estim2bProtocol.js';
 import { Exclude, Expose } from 'class-transformer';
@@ -72,28 +71,29 @@ export default class EStim2bDevice extends PeripheralDevice<EStim2bProtocol, ESt
         return EStim2bDevice.REFRESH_INTERVAL_MS;
     }
 
-    protected override async applyUpdate(update: DeviceUpdate<EStim2bAttributesSchema>): Promise<DeviceUpdateError[]> {
-        return applyUpdateHandlers(update, {
-            mode: async mode => this.sendAndApplyStatus(this.protocol.createSetModeCommand(mode)),
-            channelALevel: async level => this.sendAndApplyStatus(this.protocol.createSetPowerCommand('A', level)),
-            channelBLevel: async level => this.sendAndApplyStatus(this.protocol.createSetPowerCommand('B', level)),
-            pulseFrequency: async frequency => this.sendAndApplyStatus(this.protocol.createSetPulseFrequencyCommand(frequency)),
-            pulsePwm: async pwm => this.sendAndApplyStatus(this.protocol.createSetPulsePwmCommand(pwm)),
-            highPowerMode: async highPowerMode => this.sendAndApplyStatus(this.protocol.createSetPowerModeCommand(highPowerMode ? 'H' : 'L')),
-        });
-    }
-
     protected override async doRefresh(): Promise<void> {
         const status = await this.sendCommand(this.protocol.createGetStatusCommand());
         this.applyStatus(status);
     }
 
-    /** Replaces the attribute values with the given status, rebuilding the schema if the mode changed. */
+    protected override updateHandlers(): UpdateHandlers<EStim2bAttributesSchema> {
+        // The levels last: setting the power mode resets them to 0, and the output starts with the final settings
+        return {
+            mode: async (mode): Promise<void> => this.sendAndApplyStatus(this.protocol.createSetModeCommand(mode)),
+            highPowerMode: async (highPowerMode): Promise<void> => this.sendAndApplyStatus(this.protocol.createSetPowerModeCommand(highPowerMode ? 'H' : 'L')),
+            pulseFrequency: async (frequency): Promise<void> => this.sendAndApplyStatus(this.protocol.createSetPulseFrequencyCommand(frequency)),
+            pulsePwm: async (pwm): Promise<void> => this.sendAndApplyStatus(this.protocol.createSetPulsePwmCommand(pwm)),
+            channelALevel: async (level): Promise<void> => this.sendAndApplyStatus(this.protocol.createSetPowerCommand('A', level)),
+            channelBLevel: async (level): Promise<void> => this.sendAndApplyStatus(this.protocol.createSetPowerCommand('B', level)),
+        };
+    }
+
+    /** Replaces the attribute values with the given status, switching to the schema of the mode if it changed. */
     private applyStatus(status: EStim2bStatus): void {
         const pulseConfig = getPulseConfigForMode(status.currentMode);
 
         if (status.currentMode !== this.data.mode) {
-            this.updateAttributesSchema(estim2bAttributesSchema(pulseConfig));
+            this.setSchema(estim2bAttributesSchema(pulseConfig));
         }
 
         this.data = EStim2bDevice.attributesFromStatus(status, pulseConfig);

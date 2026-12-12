@@ -67,8 +67,7 @@ export default class Estim2bDeviceFactory
             this.logger,
         );
 
-        this.knownDeviceRegistry.persist(knownDevice);
-
+        // not persisted: the device has no serial number, its id only identifies the serial adapter or port
         return device;
     }
 }

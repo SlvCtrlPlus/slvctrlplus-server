@@ -140,23 +140,13 @@ export default class SlvCtrlProtocolLegacy extends SlvCtrlProtocol
         // Legacy protocol: remaining patterns are pipe-separated string lists
         const resultList = value.split('|');
 
-        if (resultList.length > 1) {
-            return {
-                property: listProperty(strProperty({ label: name }), {
-                    choices: resultList.map(v => ({ value: v, label: v })),
-                }),
-                initialValue: undefined,
-            };
-        }
-
-        if (resultList.length > 0) {
-            return {
-                property: strProperty({ label: name }),
-                initialValue: undefined,
-            };
-        }
-
-        throw new Error(`Unknown attribute data type: ${value}`);
+        // also a single value is a list (with one choice), as on the device
+        return {
+            property: listProperty(strProperty({ label: name }), {
+                choices: resultList.map(v => ({ value: v, label: v })),
+            }),
+            initialValue: undefined,
+        };
     }
 
     private static applyModifier(modifier: string, property: TSchema): TSchema {

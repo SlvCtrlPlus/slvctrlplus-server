@@ -67,15 +67,11 @@ describe('Zc95 serial device provider', () => {
                 patternStarted: false,
             },
             attributesSchema: {
-                anyOf: expect.arrayContaining([
-                    expect.objectContaining({
-                        type: 'object',
-                        properties: expect.objectContaining({
-                            activePattern: expect.objectContaining({ type: 'integer' }),
-                            patternStarted: expect.objectContaining({ const: false }),
-                        }),
-                    }),
-                ]),
+                type: 'object',
+                properties: {
+                    activePattern: expect.objectContaining({ type: 'integer' }),
+                    patternStarted: expect.objectContaining({ type: 'boolean' }),
+                },
             },
             config: {},
         };
@@ -104,7 +100,7 @@ describe('Zc95 serial device provider', () => {
 
         const deviceId = payload.deviceId;
 
-        // Set attribute value via REST API – setAttribute() calls updateLastRefresh() which emits deviceRefreshed
+        // Set attribute value via REST API
         await request(app.httpServer)
             .patch(`/device/${deviceId}`)
             .send({ patternStarted: true })
@@ -116,7 +112,7 @@ describe('Zc95 serial device provider', () => {
         expect(resAfterPatch.status).toBe(200);
         expect(resAfterPatch.body.attributes.patternStarted).toBe(true);
 
-        // Set attribute value via WebSocket – setAttribute() also calls updateLastRefresh()
+        // Set attribute value via WebSocket – every update emits deviceRefreshed once it's done,
         // so we can wait for the resulting deviceRefreshed event.
         const deviceRefreshed = waitForNextWsEvent(wsEmitSpy, WebSocketEvent.deviceRefreshed);
 
@@ -236,11 +232,10 @@ describe('Zc95 serial device provider', () => {
 
         // The ZC95 firmware periodically broadcasts unsolicited PowerStatus messages.
         // PowerStatusMsgResponse only carries Channels (Channel, OutputPower, MaxOutputPower,
-        // PowerLimit). processPowerStatusMessage() updates powerChannel attributes and calls
-        // updateLastRefresh(), which emits deviceRefreshed.
+        // PowerLimit). The device updates powerChannels and emits deviceRefreshed.
         // Raw values are converted via * 0.1:
-        //   powerChannel1 value = Math.floor(200 * 0.1) = 20
-        //   powerChannel1 max   = Math.floor(1000 * 0.1) = 100
+        //   powerChannels/1 value = Math.floor(200 * 0.1) = 20
+        //   powerChannels/1 max   = Math.floor(1000 * 0.1) = 100
         const deviceRefreshed = waitForNextWsEvent(
             wsEmitSpy,
             WebSocketEvent.deviceRefreshed,

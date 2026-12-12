@@ -1,23 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import type { TSchema } from '@sinclair/typebox';
 import { EventEmitter } from 'events';
 import VirtualDevice from '../../../../../../src/device/protocol/virtual/virtualDevice.js';
 import DisplayVirtualDeviceLogic
     from '../../../../../../src/device/protocol/virtual/display/displayVirtualDeviceLogic.js';
 import Logger from '../../../../../../src/logging/Logger.js';
 import { DeviceId } from '../../../../../../src/device/deviceId.js';
-import type JsonSchemaValidatorFactory from '../../../../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
-import type JsonSchemaValidator from '../../../../../../src/schemaValidation/JsonSchemaValidator.js';
-
-function createMockValidatorFactory(): JsonSchemaValidatorFactory {
-    const mockValidator = mock<JsonSchemaValidator<TSchema>>();
-    mockValidator.validate.mockReturnValue(true);
-    mockValidator.getValidationErrors.mockReturnValue([]);
-    const factory = mock<JsonSchemaValidatorFactory>();
-    factory.create.mockReturnValue(mockValidator);
-    return factory;
-}
+import { createValidatorFactory } from '../../../../schemaValidation/createValidatorFactory.js';
 
 describe('DisplayVirtualDevice', () => {
 
@@ -35,7 +24,7 @@ describe('DisplayVirtualDevice', () => {
             'device model',
             {},
             virtualDeviceLogic,
-            createMockValidatorFactory(),
+            createValidatorFactory(),
             new EventEmitter(),
             mock<Logger>(),
         );

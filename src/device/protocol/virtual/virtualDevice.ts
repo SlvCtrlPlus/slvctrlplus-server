@@ -1,5 +1,6 @@
 import { Exclude, Expose } from 'class-transformer';
-import type { DeviceUpdateError, DeviceUpdate, DeviceInfo, NoDeviceNotifications } from '../../device.js';
+import type { DeviceInfo, DeviceSchema, GeneratedUpdateHandlers, NoDeviceNotifications, UpdateHandler } from '../../device.js';
+import type { Static } from '@sinclair/typebox';
 import Device from '../../device.js';
 import DeviceState from '../../deviceState.js';
 import type { AnyVirtualDeviceLogic, ExtractSchema, ExtractConfig } from './virtualDeviceLogic.js';
@@ -13,6 +14,10 @@ export type AnyVirtualDevice = VirtualDevice<AnyVirtualDeviceLogic>;
 
 // intersection makes TLogic's extracted schema/config resolvable here (opaque TLogic alone can't)
 type TypedDeviceLogic<TLogic extends AnyVirtualDeviceLogic> = VirtualDeviceLogic<ExtractSchema<TLogic>, ExtractConfig<TLogic>> & TLogic;
+
+/** The value has been validated against the schema before the handler is called. */
+type LogicUpdateHandler<TAttributesSchema extends DeviceSchema> =
+    UpdateHandler<unknown, [data: Static<TAttributesSchema>], Static<TAttributesSchema>>;
 
 @Exclude()
 export default class VirtualDevice<
@@ -37,6 +42,7 @@ export default class VirtualDevice<
         validatorFactory: JsonSchemaValidatorFactory,
         eventEmitter: EventEmitter,
         logger: Logger,
+        openError?: Error,
     ) {
         const setup = deviceLogic.configureDevice();
         super(deviceInfo, setup.schema, setup.data, validatorFactory, config, eventEmitter, logger);
@@ -44,20 +50,27 @@ export default class VirtualDevice<
         this.deviceModel = deviceModel;
         this.fwVersion = fwVersion;
         this.deviceLogic = deviceLogic;
+
+        if (undefined !== openError) {
+            this.state = DeviceState.error;
+            this.errorInfo = { reason: openError.message, occurredAt: new Date() };
+        }
     }
 
     public override get getRefreshInterval(): number | undefined {
         return this.deviceLogic.refreshInterval;
     }
 
-    protected override async applyUpdate(update: DeviceUpdate<ExtractSchema<TLogic>>): Promise<DeviceUpdateError[]> {
-        try {
-            this.data = await this.deviceLogic.applyUpdate(this.getDeviceData(), update);
-        } catch (e: unknown) {
-            return [{ path: '/', message: normalizeError(e).message }];
-        }
-
-        return [];
+    /** The logic's handlers, storing the data they return. */
+    protected override updateHandlers(): GeneratedUpdateHandlers {
+        return Object.fromEntries(Object.entries<unknown>(this.deviceLogic.updateHandlers())
+            .filter((entry): entry is [string, LogicUpdateHandler<ExtractSchema<TLogic>>] => typeof entry[1] === 'function')
+            .map(([key, handler]) => [
+                key,
+                async (value: unknown): Promise<void> => {
+                    this.data = await handler(value, this.getDeviceData());
+                },
+            ]));
     }
 
     protected override async doClose(): Promise<void> {

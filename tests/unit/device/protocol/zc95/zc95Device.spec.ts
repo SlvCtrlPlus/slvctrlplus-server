@@ -1,10 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { mock, MockProxy } from 'vitest-mock-extended';
 import { EventEmitter } from 'events';
-import Zc95Device, {
-    Zc95DevicePowerChannelIndex,
-} from '../../../../../src/device/protocol/zc95/zc95Device.js';
-import type { Zc95AttributeValues, PowerChannelState } from '../../../../../src/device/protocol/zc95/zc95Device.js';
+import Zc95Device from '../../../../../src/device/protocol/zc95/zc95Device.js';
+import type { Zc95AttributeValues } from '../../../../../src/device/protocol/zc95/zc95Device.js';
 import type { MinMaxMenuItem, MultiChoiceMenuItem } from '../../../../../src/device/protocol/zc95/zc95MessageFactory.js';
 import Zc95Protocol, { MsgAndResponseIdentifier, MsgResponse } from '../../../../../src/device/protocol/zc95/zc95Protocol.js';
 import DeviceBidirectionalTransport from '../../../../../src/device/transport/deviceBidirectionalTransport.js';
@@ -17,9 +15,9 @@ import Zc95MessageFactory, {
 import { DeviceId } from '../../../../../src/device/deviceId.js';
 import Logger from '../../../../../src/logging/Logger.js';
 import assert from 'assert';
-import { zc95AttributesSchema } from '../../../../../src/device/protocol/zc95/zc95AttributesSchema.js';
+import { zc95ActivePatternSchema, zc95AttributesSchema } from '../../../../../src/device/protocol/zc95/zc95AttributesSchema.js';
+import type { Zc95PowerChannels } from '../../../../../src/device/protocol/zc95/zc95AttributesSchema.js';
 import JsonSchemaValidatorFactory from '../../../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
-import DeviceUpdateValidationError from '../../../../../src/device/deviceUpdateValidationError.js';
 import type { AnyDevice } from '../../../../../src/device/device.js';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { registerAttributeSchemaKeywords } from '../../../../../src/device/attribute/attributeSchemaKeywords.js';
@@ -41,32 +39,35 @@ describe('Zc95Device', () => {
         { Type: 'PatternDetail' as const, Id: 1, Name: 'Pattern B' },
     ];
 
-    const defaultPowerChannels: PowerChannelState[] = [
-        { channel: Zc95DevicePowerChannelIndex.One, powerLimit: 100 },
-        { channel: Zc95DevicePowerChannelIndex.Two, powerLimit: 100 },
-        { channel: Zc95DevicePowerChannelIndex.Three, powerLimit: 100 },
-        { channel: Zc95DevicePowerChannelIndex.Four, powerLimit: 100 },
-    ];
+    const defaultPowerLimits: Zc95PowerChannels = { 1: 100, 2: 100, 3: 100, 4: 100 };
 
     type CreateDeviceOverrides = {
         attributes?: Zc95AttributeValues;
-        attributesSchema?: ReturnType<typeof zc95AttributesSchema>;
-        patterns?: typeof defaultPatterns;
-        activePatternMenuItems?: (MinMaxMenuItem | MultiChoiceMenuItem)[];
-        powerChannelState?: PowerChannelState[];
+        patternMenuItems?: (MinMaxMenuItem | MultiChoiceMenuItem)[];
+        powerLimits?: Zc95PowerChannels;
     };
 
+    /** Lets the device's queue run the operations enqueued so far. */
+    async function flushQueue(): Promise<void> {
+        for (let i = 0; i < 20; i++) {
+            await new Promise(resolve => setImmediate(resolve));
+        }
+    }
+
     function createDevice(overrides: CreateDeviceOverrides = {}): Zc95Device {
-        const patterns = overrides.patterns ?? defaultPatterns;
         const attributes: Zc95AttributeValues = overrides.attributes ?? {
             activePattern: 0,
             patternStarted: false,
         };
-        const attributesSchema = overrides.attributesSchema ?? zc95AttributesSchema({
-            patterns,
-            activePatternMenuItems: overrides.activePatternMenuItems ?? [],
-            powerChannels: overrides.powerChannelState ?? [],
-        });
+        const activePattern = zc95ActivePatternSchema(defaultPatterns);
+        const attributesSchema = 'patternAttributes' in attributes
+            ? zc95AttributesSchema({
+                activePattern,
+                patternStarted: true,
+                patternMenuItems: overrides.patternMenuItems ?? [],
+                powerLimits: 'powerChannels' in attributes ? overrides.powerLimits ?? defaultPowerLimits : undefined,
+            })
+            : zc95AttributesSchema({ activePattern, patternStarted: false });
 
         return new Zc95Device(
             {
@@ -81,15 +82,12 @@ describe('Zc95Device', () => {
             mockTransport,
             attributesSchema,
             attributes,
-            patterns,
             {},
             mockMsgFactory,
             mockMsgHandler,
             validatorFactory,
             new EventEmitter(),
             mockLogger,
-            overrides.activePatternMenuItems,
-            overrides.powerChannelState,
         );
     }
 
@@ -101,13 +99,11 @@ describe('Zc95Device', () => {
                 powerChannels: { 1: 10, 2: 10, 3: 10, 4: 10 },
                 patternAttributes: {},
             },
-            powerChannelState: defaultPowerChannels.map(channel => ({ ...channel })),
         });
     }
 
     /** Helper to read powerChannels from a started device with power channels. */
     function getPowerChannels(device: Zc95Device): Record<string, number> {
-        assert(device.getDeviceData().patternStarted);
         const data = device.getDeviceData();
         assert('powerChannels' in data, 'Expected powerChannels to be present');
         return data.powerChannels;
@@ -151,26 +147,17 @@ describe('Zc95Device', () => {
         });
 
         describe('validation', () => {
-            it('throws DeviceUpdateValidationError when update violates schema', async () => {
+            it('reports an invalid error when the update violates the schema', async () => {
                 const device = createDevice({
                     attributes: { activePattern: 0, patternStarted: false },
                 });
 
                 // activePattern 999 doesn't match any oneOf const value
-                await expect(
-                    device.updateDeviceData({ activePattern: 999 }),
-                ).rejects.toThrow(DeviceUpdateValidationError);
-            });
+                const result = await device.updateDeviceData({ activePattern: 999 });
 
-            it('includes validation error details in the thrown error', async () => {
-                const device = createDevice({
-                    attributes: { activePattern: 0, patternStarted: false },
-                });
-
-                const error = await device.updateDeviceData({ activePattern: 999 }).catch((e: unknown) => e);
-
-                assert(error instanceof DeviceUpdateValidationError);
-                expect(error.validationErrors.length).toBeGreaterThan(0);
+                expect(result.applied).toStrictEqual([]);
+                expect(result.errors).toStrictEqual([{ path: '/activePattern', reason: 'invalid', message: 'must match exactly one schema in oneOf' }]);
+                expect(device.getDeviceData().activePattern).toStrictEqual(0);
             });
         });
 
@@ -250,6 +237,51 @@ describe('Zc95Device', () => {
                 expect(device.getDeviceData().patternStarted).toStrictEqual(true);
             });
 
+            it('stops a pattern the device may have started although PatternStart failed', async () => {
+                mockMsgFactory.createGetPatternDetails.mockReturnValue(fakeMsgId);
+                mockMsgHandler.send
+                    .mockResolvedValueOnce({
+                        Type: 'PatternDetail', MsgId: 1, Result: 'OK', Name: 'Pattern A', Id: 0, ButtonA: '', MenuItems: [],
+                    } satisfies PatternDetailsMsgResponse)
+                    .mockRejectedValueOnce(new Error('Response timeout'))
+                    .mockResolvedValueOnce(okResponse);
+
+                const device = createDevice({
+                    attributes: { activePattern: 0, patternStarted: false },
+                });
+
+                const result = await device.updateDeviceData({ patternStarted: true });
+
+                expect(result.errors).toStrictEqual([{ path: '/patternStarted', reason: 'failed', message: 'Response timeout' }]);
+                expect(mockMsgFactory.createPatternStop).toHaveBeenCalledOnce();
+                expect(device.getDeviceData()).toStrictEqual({ activePattern: 0, patternStarted: false });
+            });
+
+            it('does not send PatternStart when the pattern details response is not OK', async () => {
+                const patternDetailsError: PatternDetailsMsgResponse = {
+                    Type: 'PatternDetail',
+                    MsgId: 1,
+                    Result: 'ERROR',
+                    Error: 'unknown pattern',
+                    Name: '',
+                    Id: 0,
+                    ButtonA: '',
+                    MenuItems: [],
+                };
+                mockMsgFactory.createGetPatternDetails.mockReturnValue(fakeMsgId);
+                mockMsgHandler.send.mockResolvedValueOnce(patternDetailsError);
+
+                const device = createDevice({
+                    attributes: { activePattern: 0, patternStarted: false },
+                });
+
+                const result = await device.updateDeviceData({ patternStarted: true });
+
+                expect(result.errors).toStrictEqual([{ path: '/patternStarted', reason: 'failed', message: 'Device response is not OK, but ERROR: unknown pattern' }]);
+                expect(mockMsgFactory.createPatternStart).not.toHaveBeenCalled();
+                expect(device.getDeviceData()).toStrictEqual({ activePattern: 0, patternStarted: false });
+            });
+
             it('does NOT seed powerChannels on pattern start (waits for PowerStatus)', async () => {
                 const patternDetailsResponse: PatternDetailsMsgResponse = {
                     Type: 'PatternDetail',
@@ -273,7 +305,7 @@ describe('Zc95Device', () => {
 
                 await device.updateDeviceData({ patternStarted: true });
 
-                assert(device.getDeviceData().patternStarted);
+                expect(device.getDeviceData().patternStarted).toBe(true);
                 // powerChannels should NOT be present yet
                 expect('powerChannels' in device.getDeviceData()).toBe(false);
             });
@@ -313,9 +345,8 @@ describe('Zc95Device', () => {
 
                 await device.updateDeviceData({ patternStarted: true });
 
-                assert(device.getDeviceData().patternStarted);
                 const data = device.getDeviceData();
-                assert(data.patternStarted);
+                assert('patternAttributes' in data);
                 expect(data.patternAttributes).toStrictEqual({ '5': 50 });
             });
 
@@ -328,8 +359,7 @@ describe('Zc95Device', () => {
                 await device.updateDeviceData({ patternStarted: false });
 
                 expect(mockMsgFactory.createPatternStop).toHaveBeenCalledTimes(1);
-                expect(device.getDeviceData().patternStarted).toStrictEqual(false);
-                expect(device.getDeviceData().patternStarted).toBe(false);
+                expect(device.getDeviceData()).toStrictEqual({ activePattern: 0, patternStarted: false });
             });
 
             it('collects error when the PatternStart response is not OK', async () => {
@@ -347,6 +377,8 @@ describe('Zc95Device', () => {
                 mockMsgFactory.createPatternStart.mockReturnValue(fakeMsgId);
                 mockMsgHandler.send
                     .mockResolvedValueOnce(patternDetailsResponse)
+                    .mockResolvedValueOnce(errorResponse)
+                    // PatternStop, no pattern running
                     .mockResolvedValueOnce(errorResponse);
 
                 const device = createDevice({
@@ -376,6 +408,8 @@ describe('Zc95Device', () => {
                 mockMsgHandler.send
                     .mockResolvedValueOnce(patternDetailsResponse)
                     .mockResolvedValueOnce(errorResponse)
+                    // PatternStop, no pattern running
+                    .mockResolvedValueOnce(errorResponse)
                     .mockResolvedValueOnce(patternDetailsResponse)
                     .mockResolvedValueOnce(okResponse);
 
@@ -392,6 +426,62 @@ describe('Zc95Device', () => {
                 expect(result.errors).toHaveLength(0);
                 expect(mockMsgFactory.createPatternStart).toHaveBeenCalledTimes(2);
                 expect(device.getDeviceData().patternStarted).toBe(true);
+            });
+
+            it('starts the pattern and changes its attributes in one update', async () => {
+                const patternDetailsResponse: PatternDetailsMsgResponse = {
+                    Type: 'PatternDetail',
+                    MsgId: 1,
+                    Result: 'OK',
+                    Name: 'Pattern A',
+                    Id: 0,
+                    ButtonA: '',
+                    MenuItems: [
+                        { Id: 5, Title: 'Intensity', Group: 0, Type: 'MIN_MAX', Default: 50, Min: 0, Max: 100, IncrementStep: 1, UoM: '%' },
+                    ],
+                };
+
+                mockMsgFactory.createGetPatternDetails.mockReturnValue(fakeMsgId);
+                mockMsgFactory.createPatternStart.mockReturnValue(fakeMsgId);
+                mockMsgFactory.createPatternMinMaxChange.mockReturnValue(fakeMsgId);
+                mockMsgHandler.send
+                    .mockResolvedValueOnce(patternDetailsResponse)
+                    .mockResolvedValue(okResponse);
+
+                const device = createDevice();
+
+                const result = await device.updateDeviceData({ patternStarted: true, patternAttributes: { 5: 75 } });
+
+                expect(result.applied).toStrictEqual(['/patternStarted', '/patternAttributes']);
+                expect(result.errors).toStrictEqual([]);
+                expect(mockMsgFactory.createPatternMinMaxChange).toHaveBeenCalledWith(5, 75);
+                expect(result.deviceData).toStrictEqual({ activePattern: 0, patternStarted: true, patternAttributes: { 5: 75 } });
+            });
+
+            it('reports power channels sent together with the start as invalid, as the device reports them only after the start', async () => {
+                const patternDetailsResponse: PatternDetailsMsgResponse = {
+                    Type: 'PatternDetail',
+                    MsgId: 1,
+                    Result: 'OK',
+                    Name: 'Pattern A',
+                    Id: 0,
+                    ButtonA: '',
+                    MenuItems: [],
+                };
+
+                mockMsgFactory.createGetPatternDetails.mockReturnValue(fakeMsgId);
+                mockMsgFactory.createPatternStart.mockReturnValue(fakeMsgId);
+                mockMsgHandler.send
+                    .mockResolvedValueOnce(patternDetailsResponse)
+                    .mockResolvedValue(okResponse);
+
+                const device = createDevice();
+
+                const result = await device.updateDeviceData({ patternStarted: true, powerChannels: { 1: 10 } });
+
+                expect(result.applied).toStrictEqual(['/patternStarted']);
+                expect(result.errors).toStrictEqual([{ path: '/powerChannels', reason: 'invalid', message: 'is not an attribute of the device' }]);
+                expect(mockMsgFactory.createSetPower).not.toHaveBeenCalled();
             });
 
             it('collects error when the PatternStop response is not OK', async () => {
@@ -415,7 +505,6 @@ describe('Zc95Device', () => {
 
                 const device = createStartedDevice();
 
-                assert(device.getDeviceData().patternStarted);
                 await device.updateDeviceData({ powerChannels: { 1: 20, 2: 10, 3: 10, 4: 10 } });
 
                 expect(mockMsgFactory.createSetPower).toHaveBeenCalledWith(200, 100, 100, 100);
@@ -427,7 +516,6 @@ describe('Zc95Device', () => {
 
                 const device = createStartedDevice();
 
-                assert(device.getDeviceData().patternStarted);
                 await device.updateDeviceData({ powerChannels: { 3: 42 } });
 
                 const pc = getPowerChannels(device);
@@ -448,8 +536,7 @@ describe('Zc95Device', () => {
                 expect(result.errors[0]?.message).toContain('Device response is not OK');
             });
 
-            it('throws validation error when power channels update violates schema bounds', async () => {
-                // Started device without power channel state — schema has max=0 for all channels
+            it('reports power channels as invalid until the device reported them', async () => {
                 const device = createDevice({
                     attributes: {
                         activePattern: 0,
@@ -458,20 +545,19 @@ describe('Zc95Device', () => {
                     },
                 });
 
-                assert(device.getDeviceData().patternStarted);
-                // Value 5 exceeds max=0 in the schema → validation failure
-                await expect(
-                    device.updateDeviceData({ powerChannels: { 1: 5 } }),
-                ).rejects.toThrow(DeviceUpdateValidationError);
+                const result = await device.updateDeviceData({ powerChannels: { 1: 5 } });
+
+                expect(result.errors).toStrictEqual([{ path: '/powerChannels', reason: 'invalid', message: 'is not an attribute of the device' }]);
+                expect(mockMsgFactory.createSetPower).not.toHaveBeenCalled();
             });
 
-            it('throws validation error for unknown power channels without sending SetPower', async () => {
+            it('reports unknown power channels as invalid without sending SetPower', async () => {
                 // Untyped access, like a client sending JSON
                 const device: AnyDevice = createStartedDevice();
 
-                await expect(
-                    device.updateDeviceData({ powerChannels: { 7: 5 } }),
-                ).rejects.toThrow(DeviceUpdateValidationError);
+                const result = await device.updateDeviceData({ powerChannels: { 7: 5 } });
+
+                expect(result.errors).toStrictEqual([{ path: '/powerChannels/7', reason: 'invalid', message: 'is not an attribute of the device' }]);
                 expect(mockMsgFactory.createSetPower).not.toHaveBeenCalled();
             });
         });
@@ -500,17 +586,26 @@ describe('Zc95Device', () => {
                         powerChannels: { 1: 0, 2: 0, 3: 0, 4: 0 },
                         patternAttributes: { '5': 50 },
                     },
-                    activePatternMenuItems: [menuItem],
-                    powerChannelState: defaultPowerChannels,
+                    patternMenuItems: [menuItem],
                 });
 
-                assert(device.getDeviceData().patternStarted);
                 await device.updateDeviceData({ patternAttributes: { '5': 75 } });
 
                 expect(mockMsgFactory.createPatternMinMaxChange).toHaveBeenCalledWith(5, 75);
                 const data = device.getDeviceData();
-                assert(data.patternStarted);
+                assert('patternAttributes' in data);
                 expect(data.patternAttributes['5']).toStrictEqual(75);
+            });
+
+            it('reports a __proto__ key from client JSON as unknown without sending anything', async () => {
+                const device: AnyDevice = createStartedDevice();
+                const update: unknown = JSON.parse('{"patternAttributes":{"__proto__":{}}}');
+                assert(typeof update === 'object' && update !== null);
+
+                const result = await device.updateDeviceData(update);
+
+                expect(result.errors).toStrictEqual([{ path: '/patternAttributes/__proto__', reason: 'invalid', message: 'is not an attribute of the device' }]);
+                expect(mockMsgHandler.send).not.toHaveBeenCalled();
             });
         });
 
@@ -538,17 +633,44 @@ describe('Zc95Device', () => {
                         powerChannels: { 1: 0, 2: 0, 3: 0, 4: 0 },
                         patternAttributes: { '7': 0 },
                     },
-                    activePatternMenuItems: [menuItem],
-                    powerChannelState: defaultPowerChannels,
+                    patternMenuItems: [menuItem],
                 });
 
-                assert(device.getDeviceData().patternStarted);
                 await device.updateDeviceData({ patternAttributes: { '7': 1 } });
 
                 expect(mockMsgFactory.createPatternMultiChoiceChange).toHaveBeenCalledWith(7, 1);
                 const data = device.getDeviceData();
-                assert(data.patternStarted);
+                assert('patternAttributes' in data);
                 expect(data.patternAttributes['7']).toStrictEqual(1);
+            });
+
+            it('sends PatternMultiChoiceChange also for a menu item without choices', async () => {
+                mockMsgFactory.createPatternMultiChoiceChange.mockReturnValue(fakeMsgId);
+                mockMsgHandler.send.mockResolvedValue(okResponse);
+
+                const menuItem: MultiChoiceMenuItem = {
+                    Id: 7,
+                    Title: 'Mode',
+                    Group: 0,
+                    Type: 'MULTI_CHOICE',
+                    Default: 0,
+                    Choices: [],
+                };
+
+                const device = createDevice({
+                    attributes: {
+                        activePattern: 0,
+                        patternStarted: true,
+                        powerChannels: { 1: 0, 2: 0, 3: 0, 4: 0 },
+                        patternAttributes: { '7': 0 },
+                    },
+                    patternMenuItems: [menuItem],
+                });
+
+                await device.updateDeviceData({ patternAttributes: { '7': 1 } });
+
+                expect(mockMsgFactory.createPatternMultiChoiceChange).toHaveBeenCalledWith(7, 1);
+                expect(mockMsgFactory.createPatternMinMaxChange).not.toHaveBeenCalled();
             });
         });
     });
@@ -570,7 +692,7 @@ describe('Zc95Device', () => {
             ],
         };
 
-        it('seeds powerChannels on first PowerStatus message', () => {
+        it('seeds powerChannels on first PowerStatus message', async () => {
             mockProtocol.decode.mockReturnValue({ message: powerStatusMsg });
 
             // Started device without powerChannels (loading state)
@@ -584,6 +706,7 @@ describe('Zc95Device', () => {
 
             const onReceive = getOnReceiveCallback();
             onReceive(buildPowerStatusBuffer(powerStatusMsg));
+            await flushQueue();
 
             const pc = getPowerChannels(device);
 
@@ -592,13 +715,14 @@ describe('Zc95Device', () => {
             expect(pc['2']).toStrictEqual(30);
         });
 
-        it('updates the channel value from power status', () => {
+        it('updates the channel value from power status', async () => {
             mockProtocol.decode.mockReturnValue({ message: powerStatusMsg });
 
             const device = createStartedDevice();
 
             const onReceive = getOnReceiveCallback();
             onReceive(buildPowerStatusBuffer(powerStatusMsg));
+            await flushQueue();
 
             const pc = getPowerChannels(device);
 
@@ -610,7 +734,10 @@ describe('Zc95Device', () => {
         it('caps the channel value at the power limit', async () => {
             const inconsistentPowerStatusMsg: PowerStatusMsgResponse = {
                 ...powerStatusMsg,
-                Channels: [{ Channel: 1, OutputPower: 0, MaxOutputPower: 800, PowerLimit: 700 }],
+                Channels: [
+                    { Channel: 1, OutputPower: 0, MaxOutputPower: 800, PowerLimit: 700 },
+                    ...powerStatusMsg.Channels.slice(1),
+                ],
             };
             mockProtocol.decode.mockReturnValue({ message: inconsistentPowerStatusMsg });
 
@@ -618,6 +745,7 @@ describe('Zc95Device', () => {
 
             const onReceive = getOnReceiveCallback();
             onReceive(buildPowerStatusBuffer(inconsistentPowerStatusMsg));
+            await flushQueue();
 
             expect(getPowerChannels(device)['1']).toStrictEqual(70);
 
@@ -634,16 +762,15 @@ describe('Zc95Device', () => {
 
             const onReceive = getOnReceiveCallback();
             onReceive(buildPowerStatusBuffer(powerStatusMsg));
+            await flushQueue();
 
             // PowerLimit for channel 1 = 700, max = floor(700 / 10) = 70
             // PowerLimit for channel 2 = 1000, max = floor(1000 / 10) = 100
-            await expect(device.updateDeviceData({
-                powerChannels: { 1: 71 },
-            })).rejects.toThrow(DeviceUpdateValidationError);
-
-            await expect(device.updateDeviceData({
-                powerChannels: { 2: 101 },
-            })).rejects.toThrow(DeviceUpdateValidationError);
+            expect((await device.updateDeviceData({ powerChannels: { 1: 71 } })).errors)
+                .toStrictEqual([{ path: '/powerChannels/1', reason: 'invalid', message: 'must be <= 70' }]);
+            expect((await device.updateDeviceData({ powerChannels: { 2: 101 } })).errors)
+                .toStrictEqual([{ path: '/powerChannels/2', reason: 'invalid', message: 'must be <= 100' }]);
+            expect(mockMsgFactory.createSetPower).not.toHaveBeenCalled();
 
             // Values at exactly the limit should pass
             mockMsgHandler.send.mockResolvedValue(okResponse);
@@ -657,13 +784,47 @@ describe('Zc95Device', () => {
             expect(result.errors).toHaveLength(0);
         });
 
-        it('ignores power status when pattern is not started', () => {
+        it('ignores power status when pattern is not started', async () => {
             mockProtocol.decode.mockReturnValue({ message: powerStatusMsg });
 
             const device = createDevice();
 
             const onReceive = getOnReceiveCallback();
             expect(() => onReceive(buildPowerStatusBuffer(powerStatusMsg))).not.toThrow();
+            await flushQueue();
+
+            expect(device.getDeviceData()).toStrictEqual({ activePattern: 0, patternStarted: false });
+        });
+
+        it('applies a power status received while the pattern is being started once the start is done', async () => {
+            const patternDetailsResponse: PatternDetailsMsgResponse = {
+                Type: 'PatternDetail',
+                MsgId: 1,
+                Result: 'OK',
+                Name: 'Pattern A',
+                Id: 0,
+                ButtonA: '',
+                MenuItems: [],
+            };
+            mockProtocol.decode.mockReturnValue({ message: powerStatusMsg });
+            mockMsgFactory.createGetPatternDetails.mockReturnValue(fakeMsgId);
+            mockMsgFactory.createPatternStart.mockReturnValue(fakeMsgId);
+
+            const device = createDevice();
+            const onReceive = getOnReceiveCallback();
+
+            // The device sends the first PowerStatus right after acknowledging PatternStart
+            mockMsgHandler.send
+                .mockResolvedValueOnce(patternDetailsResponse)
+                .mockImplementationOnce(async () => {
+                    onReceive(buildPowerStatusBuffer(powerStatusMsg));
+                    return Promise.resolve(okResponse);
+                });
+
+            await device.updateDeviceData({ patternStarted: true });
+            await flushQueue();
+
+            expect(getPowerChannels(device)).toStrictEqual({ 1: 50, 2: 30, 3: 0, 4: 40 });
         });
 
         it('logs an error and does not throw when message decoding fails', () => {

@@ -53,6 +53,11 @@ describe('Buttplug.io device lifecycle', () => {
 
     beforeEach(async() => {
         simulator.removeAllDevices();
+        // devices of the previous test may still be closing, e.g. waiting for a running refresh
+        await vi.waitFor(async () => {
+            const res = await request(app.httpServer).get('/devices');
+            assert.strictEqual(res.body.count, 0);
+        });
         wsEmitSpy.mockClear();
     });
 
@@ -126,11 +131,8 @@ describe('Buttplug.io device lifecycle', () => {
         // via WebSocket event
         simulator.receivedScalarCmds = [];
 
-        // MockVibe is actuator-only (no sensors), so it has no periodic refresh cycle and
-        // ButtplugIoDevice.setAttribute() doesn't emit deviceRefreshed on its own either -
-        // poll for the resulting scalar command instead of waiting for a WS event that will
-        // never come. See the equivalent airotic test for the same pattern (there polling the
-        // REST endpoint instead, since that's what it has to observe).
+        // Poll for the resulting scalar command, as that's what this test has to observe.
+        // See the equivalent airotic test for the same pattern (there polling the REST endpoint).
         wsClient.emit(WebSocketEvent.deviceUpdateReceived, { deviceId: payload.deviceId, data: { 'Vibrate-0': 5 } });
 
         await vi.waitFor(() => {
@@ -185,7 +187,12 @@ describe('Buttplug.io device lifecycle', () => {
 
         const [payload] = await deviceConnected;
 
-        const deviceDisconnected = waitForNextWsEvent(wsEmitSpy, WebSocketEvent.deviceDisconnected);
+        const deviceDisconnected = waitForNextWsEvent(
+            wsEmitSpy,
+            WebSocketEvent.deviceDisconnected,
+            undefined,
+            ([device]) => device.deviceId === payload.deviceId,
+        );
         simulator.removeDevice(deviceIndex);
         const [payloadDeviceDisconnected] = await deviceDisconnected;
 

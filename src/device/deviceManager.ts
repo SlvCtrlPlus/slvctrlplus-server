@@ -12,6 +12,7 @@ import DeviceOfferRejectedError from './deviceOfferRejectedError.js';
 import type { OfferResult } from './detectedDeviceOfferQueue.js';
 import DetectedDeviceOfferQueue from './detectedDeviceOfferQueue.js';
 import { normalizeError } from '../util/typeUtils.js';
+import DeviceClosedError from './deviceClosedError.js';
 
 export type DeviceDetectionInfo = {
     type: string;
@@ -292,7 +293,12 @@ export default class DeviceManager
         const deviceRefreshInterval = setIntervalAsync(deviceRefresher, {
             intervalMs: deviceRefreshIntervalMs,
             timeoutMs: deviceRefreshIntervalMs * DeviceManager.DEVICE_REFRESH_TIMEOUT_MULTIPLIER,
-            onError: (e: unknown) => logError(this.logger, `device: ${device.getDeviceId} -> refresh -> failed`, e),
+            onError: (e: unknown) => {
+                // a refresh waiting in the queue when the device started closing
+                if (!(e instanceof DeviceClosedError)) {
+                    logError(this.logger, `device: ${device.getDeviceId} -> refresh -> failed`, e);
+                }
+            },
         });
 
         device.on(DeviceEvent.deviceDisconnected, () => deviceRefreshInterval.clear());

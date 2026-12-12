@@ -108,8 +108,9 @@ export default abstract class BleDevice<
             const rssi = await promiseWithTimeout(this.peripheral.updateRssiAsync(), BleDevice.COMMAND_TIMEOUT_MS, `Timed out (>750ms) while updating RSSI for device ${this.deviceId}`);
             this.logger.trace(`Received RSSI update for device ${this.deviceId}: ${rssi}`);
 
-            this.rssi = rssi;
-            this.updateLastRefresh();
+            this.enqueue(() => {
+                this.rssi = rssi;
+            });
         } catch (e: unknown) {
             const error = BaseError.normalize(e);
             this.logger.warn(`Error updating RSSI for device ${this.deviceId}: ${error.message}`);

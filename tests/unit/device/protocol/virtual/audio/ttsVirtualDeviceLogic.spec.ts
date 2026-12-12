@@ -31,7 +31,7 @@ describe('TtsVirtualDeviceLogic', async () => {
     it('starts speaking a written text immediately', async () => {
         const logic = createLogic();
 
-        const data = await logic.applyUpdate(initialData, { text: 'hello' });
+        const data = await logic.updateHandlers().text('hello', initialData);
 
         expect(say.speak).toHaveBeenCalledWith('hello', undefined, 1, expect.any(Function));
         expect(data).toStrictEqual({ speaking: true, queuing: false, queueLength: 0 });
@@ -41,8 +41,8 @@ describe('TtsVirtualDeviceLogic', async () => {
         const logic = createLogic();
         const queuingData = { ...initialData, queuing: true };
 
-        await logic.applyUpdate(queuingData, { text: 'first' });
-        const data = await logic.applyUpdate(queuingData, { text: 'second' });
+        await logic.updateHandlers().text('first', queuingData);
+        const data = await logic.updateHandlers().text('second', queuingData);
 
         expect(data).toStrictEqual({ speaking: true, queuing: true, queueLength: 1 });
         expect(say.speak).toHaveBeenCalledTimes(1);
@@ -62,8 +62,8 @@ describe('TtsVirtualDeviceLogic', async () => {
     it('stops the current text for a new one when not queuing', async () => {
         const logic = createLogic();
 
-        await logic.applyUpdate(initialData, { text: 'first' });
-        const data = await logic.applyUpdate(initialData, { text: 'second' });
+        await logic.updateHandlers().text('first', initialData);
+        const data = await logic.updateHandlers().text('second', initialData);
 
         expect(say.stop).toHaveBeenCalledTimes(1);
         expect(say.speak).toHaveBeenLastCalledWith('second', undefined, 1, expect.any(Function));
@@ -74,21 +74,37 @@ describe('TtsVirtualDeviceLogic', async () => {
         expect(await logic.refresh(data)).toStrictEqual({ speaking: true, queuing: false, queueLength: 0 });
     });
 
-    it('applies the queuing setting of the same update to its text', async () => {
+    it('stops speaking and drops the queued texts when closed', async () => {
         const logic = createLogic();
+        const queuingData = { ...initialData, queuing: true };
+        await logic.updateHandlers().text('first', queuingData);
+        await logic.updateHandlers().text('second', queuingData);
 
-        await logic.applyUpdate(initialData, { text: 'first' });
-        const data = await logic.applyUpdate(initialData, { text: 'second', queuing: true });
+        await logic.close();
+        finishSpeech(0);
+
+        expect(say.stop).toHaveBeenCalledOnce();
+        expect(say.speak).toHaveBeenCalledTimes(1);
+    });
+
+    it('applies the queuing setting before the text of the same update', () => {
+        expect(Object.keys(createLogic().updateHandlers())).toStrictEqual(['queuing', 'text']);
+    });
+
+    it('stores the queuing setting', async () => {
+        const data = await createLogic().updateHandlers().queuing(true, initialData);
+
+        expect(data).toStrictEqual({ ...initialData, queuing: true });
+    });
+
+    it('queues a text when queuing was enabled before it', async () => {
+        const logic = createLogic();
+        const handlers = logic.updateHandlers();
+
+        await handlers.text('first', initialData);
+        const data = await handlers.text('second', await handlers.queuing(true, initialData));
 
         expect(say.stop).not.toHaveBeenCalled();
         expect(data).toStrictEqual({ speaking: true, queuing: true, queueLength: 1 });
-    });
-
-    it('returns the other attributes of an update in the new data, but not the text', async () => {
-        const logic = createLogic();
-
-        const data = await logic.applyUpdate(initialData, { text: 'hello', queuing: true });
-
-        expect(data).toStrictEqual({ queuing: true, speaking: true, queueLength: 0 });
     });
 });

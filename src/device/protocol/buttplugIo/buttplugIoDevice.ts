@@ -1,7 +1,7 @@
 import { Exclude, Expose } from 'class-transformer';
 import type { ButtplugClientDevice } from 'buttplug';
 import { ActuatorType } from 'buttplug';
-import type { DeviceUpdateError, DeviceUpdate, DeviceInfo } from '../../device.js';
+import type { DeviceInfo, UpdateHandlers } from '../../device.js';
 import type {
     ButtplugIoActuatorKey,
     ButtplugIoAttributesSchema,
@@ -65,43 +65,11 @@ export default class ButtplugIoDevice extends Device<ButtplugIoAttributesSchema>
         return this.buttplugClientDevice;
     }
 
-    protected override async applyUpdate(update: DeviceUpdate<ButtplugIoAttributesSchema>): Promise<DeviceUpdateError[]> {
-        const errors: DeviceUpdateError[] = [];
-
-        for (const [key, value] of Object.entries(update)) {
-            if (value === undefined) {
-                continue;
-            }
-
-            const [actuatorType, indexStr] = key.split('-');
-
-            if (!ButtplugIoDevice.isActuatorTypeKey(actuatorType) || undefined === indexStr) {
-                errors.push({ path: `/${key}`, message: `'${key}' does not correspond to a valid actuator type` });
-                continue;
-            }
-
-            const stepCount = this.actuatorStepCounts.get(key);
-            let valueToSend: number;
-
-            if (typeof value === 'boolean') {
-                valueToSend = value ? 1 : 0;
-            } else if (typeof value === 'number' && stepCount !== undefined) {
-                valueToSend = value / stepCount;
-            } else if (typeof value === 'number') {
-                valueToSend = value;
-            } else {
-                errors.push({ path: `/${key}`, message: `Unsupported value type for buttplug.io attribute` });
-                continue;
-            }
-
-            const index = parseInt(indexStr, 10);
-            const actuatorKey: ButtplugIoActuatorKey = `${actuatorType}-${index}`;
-
-            await this.send(actuatorType, index, valueToSend);
-            this.data[actuatorKey] = value;
-        }
-
-        return errors;
+    /** One handler per actuator of the schema. */
+    protected override updateHandlers(): UpdateHandlers<ButtplugIoAttributesSchema> {
+        return Object.fromEntries(Object.entries(this.dataSchema.properties)
+            .filter(([, property]) => property.readOnly !== true)
+            .map(([key]) => [key, async (value: number | boolean): Promise<void> => this.applyActuatorValue(key, value)]));
     }
 
     protected override async doClose(): Promise<void> {
@@ -131,6 +99,31 @@ export default class ButtplugIoDevice extends Device<ButtplugIoAttributesSchema>
             Scalar: value,
             Index: index,
         });
+    }
+
+    private async applyActuatorValue(key: string, value: number | boolean): Promise<void> {
+        const [actuatorType, indexStr] = key.split('-');
+
+        if (!ButtplugIoDevice.isActuatorTypeKey(actuatorType) || undefined === indexStr) {
+            throw new Error(`'${key}' does not correspond to a valid actuator type`);
+        }
+
+        const stepCount = this.actuatorStepCounts.get(key);
+        let valueToSend: number;
+
+        if (typeof value === 'boolean') {
+            valueToSend = value ? 1 : 0;
+        } else if (stepCount !== undefined) {
+            valueToSend = value / stepCount;
+        } else {
+            valueToSend = value;
+        }
+
+        const index = parseInt(indexStr, 10);
+        const actuatorKey: ButtplugIoActuatorKey = `${actuatorType}-${index}`;
+
+        await this.send(actuatorType, index, valueToSend);
+        this.data[actuatorKey] = value;
     }
 
     private static isActuatorTypeKey(key: string | undefined): key is ActuatorType {

@@ -6,7 +6,7 @@ import { rangeProperty, boolProperty, intProperty, readOnlyProperty } from '../.
 /** `Unknown` exists for both actuators and sensors; it's typed as a (writable) actuator key. */
 export type ButtplugIoActuatorKey = `${ActuatorType}-${number}`;
 
-export type ButtplugIoSensorKey = `${Exclude<SensorType, SensorType.Unknown>}-${number}`;
+type ButtplugIoSensorKey = `${Exclude<SensorType, SensorType.Unknown>}-${number}`;
 
 type ButtplugIoAttributeProperties = Record<ButtplugIoActuatorKey, TInteger | TBoolean> & Record<ButtplugIoSensorKey, TReadonly<TInteger>>;
 
@@ -14,7 +14,7 @@ export type ButtplugIoAttributesSchema = TObject<ButtplugIoAttributeProperties>;
 
 export type ButtplugIoAttributeValues = Static<ButtplugIoAttributesSchema>;
 
-export type ButtplugIoActuatorDescriptor = {
+type ButtplugIoActuatorDescriptor = {
     key: ButtplugIoActuatorKey;
     label: string;
     kind: 'range';

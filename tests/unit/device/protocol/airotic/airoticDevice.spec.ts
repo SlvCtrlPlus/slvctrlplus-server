@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { Peripheral } from '@stoprocent/noble';
-import type { TSchema } from '@sinclair/typebox';
 import EventEmitter from 'events';
 import { DeviceId } from '../../../../../src/device/deviceId.js';
 import AiroticDevice from '../../../../../src/device/protocol/airotic/airoticDevice.js';
@@ -11,23 +10,20 @@ import Logger from '../../../../../src/logging/Logger.js';
 import BleUartDeviceTransport from '../../../../../src/device/transport/bleDeviceTransport.js';
 import { DeviceEvent } from '../../../../../src/device/device.js';
 import DeviceState from '../../../../../src/device/deviceState.js';
-import airoticAttributesSchema from '../../../../../src/device/protocol/airotic/airoticAttributesSchema.js';
+import airoticAttributesSchema, { RGB_COLOR_PATTERN } from '../../../../../src/device/protocol/airotic/airoticAttributesSchema.js';
 import type { AiroticAttributeValues } from '../../../../../src/device/protocol/airotic/airoticAttributesSchema.js';
-import type JsonSchemaValidatorFactory from '../../../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
-import type JsonSchemaValidator from '../../../../../src/schemaValidation/JsonSchemaValidator.js';
+import { createValidatorFactory } from '../../../schemaValidation/createValidatorFactory.js';
 
 vi.mock('../../../../../src/util/async.js', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../../../../../src/util/async.js')>();
     return { ...actual, sleep: vi.fn().mockResolvedValue(undefined) };
 });
 
-function createMockValidatorFactory(): JsonSchemaValidatorFactory {
-    const mockValidator = mock<JsonSchemaValidator<TSchema>>();
-    mockValidator.validate.mockReturnValue(true);
-    mockValidator.getValidationErrors.mockReturnValue([]);
-    const factory = mock<JsonSchemaValidatorFactory>();
-    factory.create.mockReturnValue(mockValidator);
-    return factory;
+/** Lets the device's queue run the operations enqueued so far. */
+async function flushQueue(): Promise<void> {
+    for (let i = 0; i < 20; i++) {
+        await new Promise(resolve => setImmediate(resolve));
+    }
 }
 
 describe('AiroticDevice', () => {
@@ -57,7 +53,7 @@ describe('AiroticDevice', () => {
             mockHandler,
             airoticAttributesSchema(),
             createAttributes(),
-            createMockValidatorFactory(),
+            createValidatorFactory(),
             {},
             new EventEmitter(),
             mockLogger,
@@ -191,7 +187,7 @@ describe('AiroticDevice', () => {
 
             const result = await device.updateDeviceData({ restColor: '255,0' });
 
-            expect(result.errors).toStrictEqual([{ path: '/restColor', message: 'Invalid color format: expected 3 components, got 2' }]);
+            expect(result.errors).toStrictEqual([{ path: '/restColor', reason: 'invalid', message: `must match pattern "${RGB_COLOR_PATTERN}"` }]);
             expect(result.deviceData.restColor).toBe('0,0,255');
             expect(mockHandler.send).not.toHaveBeenCalled();
         });
@@ -201,7 +197,7 @@ describe('AiroticDevice', () => {
 
             const result = await device.updateDeviceData({ restColor: '255,0,0,0' });
 
-            expect(result.errors).toStrictEqual([{ path: '/restColor', message: 'Invalid color format: expected 3 components, got 4' }]);
+            expect(result.errors).toStrictEqual([{ path: '/restColor', reason: 'invalid', message: `must match pattern "${RGB_COLOR_PATTERN}"` }]);
             expect(result.deviceData.restColor).toBe('0,0,255');
             expect(mockHandler.send).not.toHaveBeenCalled();
         });
@@ -211,7 +207,7 @@ describe('AiroticDevice', () => {
 
             const result = await device.updateDeviceData({ restColor: '255,0,300' });
 
-            expect(result.errors).toStrictEqual([{ path: '/restColor', message: 'Invalid color channel value: 300' }]);
+            expect(result.errors).toStrictEqual([{ path: '/restColor', reason: 'invalid', message: `must match pattern "${RGB_COLOR_PATTERN}"` }]);
             expect(result.deviceData.restColor).toBe('0,0,255');
             expect(mockHandler.send).not.toHaveBeenCalled();
         });
@@ -221,7 +217,7 @@ describe('AiroticDevice', () => {
 
             const result = await device.updateDeviceData({ restColor: '255,-1,0' });
 
-            expect(result.errors).toStrictEqual([{ path: '/restColor', message: 'Invalid color channel value: -1' }]);
+            expect(result.errors).toStrictEqual([{ path: '/restColor', reason: 'invalid', message: `must match pattern "${RGB_COLOR_PATTERN}"` }]);
             expect(result.deviceData.restColor).toBe('0,0,255');
             expect(mockHandler.send).not.toHaveBeenCalled();
         });
@@ -231,7 +227,7 @@ describe('AiroticDevice', () => {
 
             const result = await device.updateDeviceData({ restColor: '255,abc,0' });
 
-            expect(result.errors).toStrictEqual([{ path: '/restColor', message: 'Invalid color channel value: abc' }]);
+            expect(result.errors).toStrictEqual([{ path: '/restColor', reason: 'invalid', message: `must match pattern "${RGB_COLOR_PATTERN}"` }]);
             expect(result.deviceData.restColor).toBe('0,0,255');
             expect(mockHandler.send).not.toHaveBeenCalled();
         });
@@ -296,16 +292,18 @@ describe('AiroticDevice', () => {
             expect(listener).not.toHaveBeenCalled();
         });
 
-        it('*B triggers recordBreath but *R does not', () => {
+        it('*B triggers recordBreath but *R does not', async () => {
             const refreshListener = vi.fn();
             device.on(DeviceEvent.deviceRefreshed, refreshListener);
 
             // *R — no breath recorded, no refresh
             onReceiveCb!(Buffer.from('*R', 'utf-8'));
+            await flushQueue();
             expect(refreshListener).not.toHaveBeenCalled();
 
-            // *B — breath recorded → updateLastRefresh called
+            // *B — breath recorded → deviceRefreshed emitted
             onReceiveCb!(Buffer.from('*B', 'utf-8'));
+            await flushQueue();
             expect(refreshListener).toHaveBeenCalledOnce();
         });
     });
@@ -327,22 +325,34 @@ describe('AiroticDevice', () => {
             device = createDevice();
         });
 
-        it('breathsPerMin stays undefined with only one breath', () => {
+        it('leaves no breath timeout behind when a breath arrives while closing', async () => {
+            mockTransport.close.mockImplementation(async () => {
+                onReceiveCb!(Buffer.from('*B', 'utf-8'));
+            });
+
+            await device.close();
+
+            expect(vi.getTimerCount()).toBe(0);
+        });
+
+        it('breathsPerMin stays undefined with only one breath', async () => {
             onReceiveCb!(Buffer.from('*B', 'utf-8'));
 
+            await flushQueue();
             expect(device.getDeviceData().breathsPerMin).toBeUndefined();
         });
 
-        it('computes correct BPM from two breaths 6 seconds apart', () => {
+        it('computes correct BPM from two breaths 6 seconds apart', async () => {
             onReceiveCb!(Buffer.from('*B', 'utf-8'));
             vi.advanceTimersByTime(6_000);
             onReceiveCb!(Buffer.from('*B', 'utf-8'));
 
             // 1 interval of 6s → 60/6 = 10 breaths/min
+            await flushQueue();
             expect(device.getDeviceData().breathsPerMin).toBe(10);
         });
 
-        it('computes correct BPM from three breaths equally spaced', () => {
+        it('computes correct BPM from three breaths equally spaced', async () => {
             onReceiveCb!(Buffer.from('*B', 'utf-8'));
             vi.advanceTimersByTime(4_000);
             onReceiveCb!(Buffer.from('*B', 'utf-8'));
@@ -350,10 +360,11 @@ describe('AiroticDevice', () => {
             onReceiveCb!(Buffer.from('*B', 'utf-8'));
 
             // 2 intervals totalling 8s, 2 gaps → 60*2/8 = 15 breaths/min
+            await flushQueue();
             expect(device.getDeviceData().breathsPerMin).toBe(15);
         });
 
-        it('evicts timestamps older than the 60s window before calculating BPM', () => {
+        it('evicts timestamps older than the 60s window before calculating BPM', async () => {
             // Breath recorded 61s ago (outside window)
             onReceiveCb!(Buffer.from('*B', 'utf-8'));
             vi.advanceTimersByTime(61_000);
@@ -364,10 +375,11 @@ describe('AiroticDevice', () => {
             onReceiveCb!(Buffer.from('*B', 'utf-8'));
 
             // Only the two in-window breaths count: 1 interval of 3s → 20 bpm
+            await flushQueue();
             expect(device.getDeviceData().breathsPerMin).toBe(20);
         });
 
-        it('calls updateLastRefresh on each breath', () => {
+        it('emits deviceRefreshed on each breath', async () => {
             const listener = vi.fn();
             device.on(DeviceEvent.deviceRefreshed, listener);
 
@@ -375,42 +387,51 @@ describe('AiroticDevice', () => {
             vi.advanceTimersByTime(1_000);
             onReceiveCb!(Buffer.from('*B', 'utf-8'));
 
+            await flushQueue();
             expect(listener).toHaveBeenCalledTimes(2);
         });
 
-        it('resets breathsPerMin and bpmTrend to undefined after 20s without a breath', () => {
+        it('resets breathsPerMin and bpmTrend to undefined after 20s without a breath', async () => {
             // Establish a BPM reading first
             onReceiveCb!(Buffer.from('*B', 'utf-8'));
             vi.advanceTimersByTime(3_000);
             onReceiveCb!(Buffer.from('*B', 'utf-8'));
+            await flushQueue();
             expect(device.getDeviceData().breathsPerMin).toBeDefined();
 
             // Let the timeout expire
             vi.advanceTimersByTime(20_000);
 
+            await flushQueue();
             expect(device.getDeviceData().breathsPerMin).toBeUndefined();
+            await flushQueue();
             expect(device.getDeviceData().bpmTrend).toBeUndefined();
         });
 
-        it('clears timestamps after timeout fires', () => {
+        it('clears timestamps after timeout fires', async () => {
             onReceiveCb!(Buffer.from('*B', 'utf-8'));
             vi.advanceTimersByTime(20_000);
 
+            await flushQueue();
             expect(device['breathTimestamps']).toHaveLength(0);
         });
 
-        it('calls updateLastRefresh when timeout fires', () => {
+        it('emits deviceRefreshed when timeout fires', async () => {
+            // no RSSI updates, they emit refresh events as well
+            mockPeripheral.updateRssiAsync.mockRejectedValue(new Error('no RSSI'));
             onReceiveCb!(Buffer.from('*B', 'utf-8'));
+            await flushQueue();
 
             const listener = vi.fn();
             device.on(DeviceEvent.deviceRefreshed, listener);
 
             vi.advanceTimersByTime(20_000);
 
+            await flushQueue();
             expect(listener).toHaveBeenCalledOnce();
         });
 
-        it('a second breath before timeout resets the timer', () => {
+        it('a second breath before timeout resets the timer', async () => {
             onReceiveCb!(Buffer.from('*B', 'utf-8'));
             vi.advanceTimersByTime(15_000);
 
@@ -419,34 +440,40 @@ describe('AiroticDevice', () => {
 
             // 15s later the original timer would have fired — data must still be present
             vi.advanceTimersByTime(15_000);
+            await flushQueue();
             expect(device.getDeviceData().breathsPerMin).toBeDefined();
 
             // Now 20s after the second breath, the new timer fires
             vi.advanceTimersByTime(5_000);
+            await flushQueue();
             expect(device.getDeviceData().breathsPerMin).toBeUndefined();
         });
 
-        it('returns undefined when fewer than 7 timestamps are recorded', () => {
+        it('returns undefined when fewer than 7 timestamps are recorded', async () => {
             // 6 breaths = 5 intervals, need 7 timestamps (6 intervals)
             sendBreaths([1000, 1000, 1000, 1000, 1000]);
+            await flushQueue();
             expect(device.getDeviceData().bpmTrend).toBeUndefined();
         });
 
-        it('returns stable when recent intervals are within the 10% threshold', () => {
+        it('returns stable when recent intervals are within the 10% threshold', async () => {
             // 7 equal intervals → no change
             sendBreaths([2000, 2000, 2000, 2000, 2000, 2000]);
+            await flushQueue();
             expect(device.getDeviceData().bpmTrend).toBe('stable');
         });
 
-        it('returns up when recent intervals are more than 10% shorter (breathing faster)', () => {
+        it('returns up when recent intervals are more than 10% shorter (breathing faster)', async () => {
             // First 3 intervals slow (4000ms), last 3 fast (1000ms)
             sendBreaths([4000, 4000, 4000, 1000, 1000, 1000]);
+            await flushQueue();
             expect(device.getDeviceData().bpmTrend).toBe('up');
         });
 
-        it('returns down when recent intervals are more than 10% longer (breathing slower)', () => {
+        it('returns down when recent intervals are more than 10% longer (breathing slower)', async () => {
             // First 3 intervals fast (1000ms), last 3 slow (4000ms)
             sendBreaths([1000, 1000, 1000, 4000, 4000, 4000]);
+            await flushQueue();
             expect(device.getDeviceData().bpmTrend).toBe('down');
         });
     });

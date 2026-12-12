@@ -1,5 +1,5 @@
 import VirtualDeviceLogic from '../virtualDeviceLogic.js';
-import type { VirtualDeviceSetup } from '../virtualDeviceLogic.js';
+import type { VirtualDeviceSetup, VirtualDeviceUpdateHandlers } from '../virtualDeviceLogic.js';
 import type { RandomGeneratorVirtualDeviceConfig } from './randomGeneratorVirtualDeviceConfig.js';
 import type { Static } from '@sinclair/typebox';
 import { Type } from '@sinclair/typebox';
@@ -51,5 +51,9 @@ export default class RandomGeneratorVirtualDeviceLogic extends VirtualDeviceLogi
                 value: 0,
             },
         };
+    }
+
+    public override updateHandlers(): VirtualDeviceUpdateHandlers<RandomGeneratorAttributesSchema> {
+        return {};
     }
 }

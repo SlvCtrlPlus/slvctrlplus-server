@@ -89,9 +89,8 @@ export class Zc95DeviceSimulator {
      * Emit an unsolicited PowerStatus message, mimicking the ZC95 firmware's behaviour of
      * periodically broadcasting channel power readings without a corresponding request.
      *
-     * The device handles this in `processPowerStatusMessage` (MsgId === -1, Type === 'PowerStatus'),
-     * updates the powerChannel attributes and calls `updateLastRefresh()`, which emits
-     * `DeviceEvent.deviceRefreshed`.
+     * The device queues this message (MsgId === -1, Type === 'PowerStatus'), updates the
+     * powerChannel attributes and emits `DeviceEvent.deviceRefreshed`.
      *
      * Power values are in raw units (0–1000); the device converts them to percentages via * 0.1.
      */

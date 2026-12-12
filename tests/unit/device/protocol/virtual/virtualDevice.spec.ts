@@ -1,27 +1,17 @@
 import { describe, it, expect, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { Type } from '@sinclair/typebox';
-import type { Static, TSchema } from '@sinclair/typebox';
+import type { Static } from '@sinclair/typebox';
 import { EventEmitter } from 'events';
 import VirtualDevice from '../../../../../src/device/protocol/virtual/virtualDevice.js';
 import VirtualDeviceLogic from '../../../../../src/device/protocol/virtual/virtualDeviceLogic.js';
-import type { VirtualDeviceSetup } from '../../../../../src/device/protocol/virtual/virtualDeviceLogic.js';
+import type { VirtualDeviceSetup, VirtualDeviceUpdateHandlers } from '../../../../../src/device/protocol/virtual/virtualDeviceLogic.js';
 import { intProperty, strProperty } from '../../../../../src/device/attribute/attributeSchema.js';
 import Logger from '../../../../../src/logging/Logger.js';
 import DeviceState from '../../../../../src/device/deviceState.js';
 import { DeviceEvent } from '../../../../../src/device/device.js';
 import { DeviceId } from '../../../../../src/device/deviceId.js';
-import type JsonSchemaValidatorFactory from '../../../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
-import type JsonSchemaValidator from '../../../../../src/schemaValidation/JsonSchemaValidator.js';
-
-function createMockValidatorFactory(): JsonSchemaValidatorFactory {
-    const mockValidator = mock<JsonSchemaValidator<TSchema>>();
-    mockValidator.validate.mockReturnValue(true);
-    mockValidator.getValidationErrors.mockReturnValue([]);
-    const factory = mock<JsonSchemaValidatorFactory>();
-    factory.create.mockReturnValue(mockValidator);
-    return factory;
-}
+import { createValidatorFactory } from '../../../schemaValidation/createValidatorFactory.js';
 
 const testAttributesSchema = Type.Object({
     label: strProperty({ label: 'Label' }),
@@ -38,12 +28,22 @@ class TestVirtualDeviceLogic extends VirtualDeviceLogic<typeof testAttributesSch
     public configureDevice(): VirtualDeviceSetup<typeof testAttributesSchema> {
         return { schema: testAttributesSchema, data: { label: 'initial', changes: 0 } };
     }
+
+    public updateHandlers(): VirtualDeviceUpdateHandlers<typeof testAttributesSchema> {
+        return {
+            label: async (label, data) => Promise.resolve({ ...data, label }),
+            changes: async (changes, data) => Promise.resolve({ ...data, changes }),
+        };
+    }
 }
 
-/** Counts the updates instead of applying them. */
+/** Counts the label updates instead of applying them. */
 class CountingVirtualDeviceLogic extends TestVirtualDeviceLogic {
-    public override async applyUpdate(data: TestAttributes): Promise<TestAttributes> {
-        return Promise.resolve({ ...data, changes: data.changes + 1 });
+    public override updateHandlers(): VirtualDeviceUpdateHandlers<typeof testAttributesSchema> {
+        return {
+            ...super.updateHandlers(),
+            label: async (_label, data) => Promise.resolve({ ...data, changes: data.changes + 1 }),
+        };
     }
 
     public override async refresh(data: TestAttributes): Promise<TestAttributes> {
@@ -66,19 +66,11 @@ describe('VirtualDevice', () => {
             'test',
             {},
             logic,
-            createMockValidatorFactory(),
+            createValidatorFactory(),
             new EventEmitter(),
             mock<Logger>(),
         );
     }
-
-    it('stores the update merged into the current data by default', async () => {
-        const device = createDevice();
-
-        await device.updateDeviceData({ label: 'changed' });
-
-        expect(device.getDeviceData()).toStrictEqual({ label: 'changed', changes: 0 });
-    });
 
     it('stores the data the logic returns for an update, and emits one refresh event', async () => {
         const device = createDevice(new CountingVirtualDeviceLogic());
@@ -101,14 +93,16 @@ describe('VirtualDevice', () => {
 
     it('reports errors of the logic and is ready again afterwards', async () => {
         const logic = new TestVirtualDeviceLogic();
-        logic.applyUpdate = (): never => {
-            throw new Error('cannot apply');
-        };
+        logic.updateHandlers = (): VirtualDeviceUpdateHandlers<typeof testAttributesSchema> => ({
+            label: async () => Promise.reject(new Error('cannot apply')),
+            changes: async (changes, data) => Promise.resolve({ ...data, changes }),
+        });
         const device = createDevice(logic);
 
-        const result = await device.updateDeviceData({ label: 'changed' });
+        const result = await device.updateDeviceData({ label: 'changed', changes: 1 });
 
-        expect(result.errors).toStrictEqual([{ path: '/', message: 'cannot apply' }]);
+        expect(result.errors).toStrictEqual([{ path: '/label', reason: 'failed', message: 'cannot apply' }]);
+        expect(result.deviceData).toStrictEqual({ label: 'initial', changes: 1 });
         expect(device.getState).toBe(DeviceState.ready);
     });
 });

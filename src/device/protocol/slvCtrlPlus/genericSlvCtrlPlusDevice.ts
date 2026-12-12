@@ -1,6 +1,6 @@
 import { Exclude, Expose } from 'class-transformer';
 import SlvCtrlPlusDevice from './slvCtrlPlusDevice.js';
-import type { DeviceAttributeValues, DeviceUpdateError, DeviceUpdate, DeviceInfo } from '../../device.js';
+import type { DeviceAttributeValues, DeviceInfo, UpdateHandlers } from '../../device.js';
 import type { TObject } from '@sinclair/typebox';
 import type SlvCtrlProtocol from './slvCtrlProtocol.js';
 import type DeviceBidirectionalTransport from '../../transport/deviceBidirectionalTransport.js';
@@ -60,30 +60,11 @@ export default class GenericSlvCtrlPlusDevice extends SlvCtrlPlusDevice
         return this.serialTimeout;
     }
 
-    protected override async applyUpdate(update: DeviceUpdate<TObject>): Promise<DeviceUpdateError[]> {
-        const errors: DeviceUpdateError[] = [];
-
-        for (const [key, value] of Object.entries(update)) {
-            if (undefined === value || null === value) {
-                continue;
-            }
-
-            try {
-                const response = await this.send({
-                    command: 'set',
-                    args: [key, typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : JSON.stringify(value)],
-                });
-
-                // Write-only attributes are not part of the device data
-                if ('value' in response.data && true !== this.dataSchema.properties[key]?.writeOnly) {
-                    this.storeResponseValueInDeviceData(key, response.data.value);
-                }
-            } catch (e: unknown) {
-                errors.push({ path: `/${key}`, message: e instanceof Error ? e.message : String(e) });
-            }
-        }
-
-        return errors;
+    /** One handler per writable attribute of the schema. */
+    protected override updateHandlers(): UpdateHandlers<TObject> {
+        return Object.fromEntries(Object.entries(this.dataSchema.properties)
+            .filter(([, property]) => property.readOnly !== true)
+            .map(([key]) => [key, async (value: unknown): Promise<void> => this.setAttribute(key, value)]));
     }
 
     protected override async doRefresh(): Promise<void> {
@@ -100,6 +81,18 @@ export default class GenericSlvCtrlPlusDevice extends SlvCtrlPlusDevice
             }
 
             this.storeResponseValueInDeviceData(attrKey, rawValue);
+        }
+    }
+
+    private async setAttribute(key: string, value: unknown): Promise<void> {
+        const response = await this.send({
+            command: 'set',
+            args: [key, typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : JSON.stringify(value)],
+        });
+
+        // Write-only attributes are not part of the device data
+        if ('value' in response.data && true !== this.dataSchema.properties[key]?.writeOnly) {
+            this.storeResponseValueInDeviceData(key, response.data.value);
         }
     }
 

@@ -8,30 +8,16 @@ import ScriptVmFactory from '../../../src/automation/scriptVmFactory.js';
 import AutomationEventType from '../../../src/automation/automationEventType.js';
 import { DeviceManagerEvent } from '../../../src/device/deviceManager.js';
 import Device from '../../../src/device/device.js';
-import type { DeviceAttributeValues, DeviceUpdateError, DeviceUpdate } from '../../../src/device/device.js';
+import type { DeviceAttributeValues, DeviceUpdate, UpdateHandlers } from '../../../src/device/device.js';
 import DeviceRepositoryInterface from '../../../src/repository/deviceRepositoryInterface.js';
 import Logger from '../../../src/logging/Logger.js';
 import { DeviceId } from '../../../src/device/deviceId.js';
 import { strProperty } from '../../../src/device/attribute/attributeSchema.js';
-import type JsonSchemaValidatorFactory from '../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
-import type JsonSchemaValidator from '../../../src/schemaValidation/JsonSchemaValidator.js';
-import type { TSchema } from '@sinclair/typebox';
 import assert from 'assert';
+import { createValidatorFactory } from '../schemaValidation/createValidatorFactory.js';
 
 // ---------------------------------------------------------------------------
-// Mock validator factory (always passes)
 // ---------------------------------------------------------------------------
-
-function createMockValidatorFactory(): JsonSchemaValidatorFactory {
-    const mockValidator = mock<JsonSchemaValidator<TSchema>>();
-    mockValidator.validate.mockReturnValue(true);
-    mockValidator.getValidationErrors.mockReturnValue([]);
-
-    const factory = mock<JsonSchemaValidatorFactory>();
-    factory.create.mockReturnValue(mockValidator);
-
-    return factory;
-}
 
 // ---------------------------------------------------------------------------
 // Stub device with a single 'label' string attribute
@@ -54,17 +40,20 @@ class StubDevice extends Device<StubAttributesSchema> {
             { deviceId: id, deviceName: name, provider: 'test', connectedSince: new Date(), controllable: true },
             stubAttributesSchema,
             { label: 'hello' },
-            createMockValidatorFactory(),
+            createValidatorFactory(),
             {},
             new EventEmitter(),
             logger,
         );
     }
 
-    protected override async applyUpdate(update: DeviceUpdate<StubAttributesSchema>): Promise<DeviceUpdateError[]> {
-        this.updateCalls.push(update);
-        Object.assign(this.data, update);
-        return [];
+    protected override updateHandlers(): UpdateHandlers<StubAttributesSchema> {
+        return {
+            label: async (label) => {
+                this.updateCalls.push({ label });
+                this.data.label = label;
+            },
+        };
     }
 }
 
@@ -342,9 +331,56 @@ describe('ScriptRuntime (isolated-vm)', () => {
         expect(deviceA.updateCalls).toEqual([{ label: 'new-value' }]);
     });
 
+    it('device.updateDeviceData returns the update result to the script', async () => {
+        await runtime.load(`
+            onEvent('deviceConnected', async (device) => {
+                const result = await device.updateDeviceData({ label: 'new-value' });
+                console.log('applied: ' + result.applied.join(','));
+                console.log('${TEST_END_MARKER}');
+            });
+        `);
+
+        const logs = await dispatchAndCollect(eventEmitter, runtime, deviceA, TEST_END_MARKER);
+        expect(logs).toContain('applied: /label');
+    });
+
     // -----------------------------------------------------------------------
     // devices.getById
     // -----------------------------------------------------------------------
+
+    it.each([['null', 'null'], ['text', "'text'"]])('device.updateDeviceData rejects an update that is %s', async (_, update) => {
+        await runtime.load(`
+            onEvent('deviceConnected', async (device) => {
+                try {
+                    await device.updateDeviceData(${update});
+                } catch (e) {
+                    console.log('error: ' + e.message);
+                }
+                console.log('${TEST_END_MARKER}');
+            });
+        `);
+
+        const logs = await dispatchAndCollect(eventEmitter, runtime, deviceA, TEST_END_MARKER);
+        expect(logs).toContain('error: The update must be an object of attribute values');
+        expect(deviceA.updateCalls).toEqual([]);
+    });
+
+    it('device.updateDeviceData rejects in the script if the device is closed', async () => {
+        await deviceA.close();
+        await runtime.load(`
+            onEvent('deviceConnected', async (device) => {
+                try {
+                    await device.updateDeviceData({ label: 'new-value' });
+                } catch (e) {
+                    console.log('error: ' + e.message);
+                }
+                console.log('${TEST_END_MARKER}');
+            });
+        `);
+
+        const logs = await dispatchAndCollect(eventEmitter, runtime, deviceA, TEST_END_MARKER);
+        expect(logs).toContain('error: Cannot update device as it is closed or closing');
+    });
 
     it('devices.getById returns a proxy for a known device', async () => {
         await runtime.load(`

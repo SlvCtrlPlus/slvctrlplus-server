@@ -114,6 +114,16 @@ describe('slvCtrlProtocolLegacy', () => {
         expect(result.data.levelD).toBeUndefined();
     });
 
+    it('parses a single value as a list with one choice', async () => {
+        const protocol = new SlvCtrlProtocolLegacy();
+        const decoded = protocol.decode(Buffer.from('attributes;level:rw[foo]'));
+        expectToBeSuccessfulDecodeResult(decoded);
+
+        const result = protocol.getAttributes(decoded.message.data);
+
+        expect(result.schema.properties['level']?.oneOf).toStrictEqual([{ const: 'foo', 'x-label': 'foo' }]);
+    });
+
     it('parses a successful device attribute response with no attributes', async () => {
 
         // Arrange

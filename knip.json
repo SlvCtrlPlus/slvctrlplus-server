@@ -1,6 +1,5 @@
 {
   "ignoreDependencies": [
-    "@serialport/bindings-cpp",
-    "type-detect"
+    "@serialport/bindings-cpp"
   ]
 }

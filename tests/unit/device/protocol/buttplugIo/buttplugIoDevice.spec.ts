@@ -8,19 +8,7 @@ import Logger from '../../../../../src/logging/Logger.js';
 import buttplugIoAttributesSchema from '../../../../../src/device/protocol/buttplugIo/buttplugIoAttributesSchema.js';
 import type { ButtplugIoAttributeValues, ButtplugIoDescriptor } from '../../../../../src/device/protocol/buttplugIo/buttplugIoAttributesSchema.js';
 import type { AnyDevice } from '../../../../../src/device/device.js';
-import DeviceUpdateValidationError from '../../../../../src/device/deviceUpdateValidationError.js';
-import type { TSchema } from '@sinclair/typebox';
-import type JsonSchemaValidatorFactory from '../../../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
-import type JsonSchemaValidator from '../../../../../src/schemaValidation/JsonSchemaValidator.js';
-
-function createMockValidatorFactory(): JsonSchemaValidatorFactory {
-    const mockValidator = mock<JsonSchemaValidator<TSchema>>();
-    mockValidator.validate.mockReturnValue(true);
-    mockValidator.getValidationErrors.mockReturnValue([]);
-    const factory = mock<JsonSchemaValidatorFactory>();
-    factory.create.mockReturnValue(mockValidator);
-    return factory;
-}
+import { createValidatorFactory } from '../../../schemaValidation/createValidatorFactory.js';
 
 describe('ButtplugIoDevice', () => {
 
@@ -43,7 +31,7 @@ describe('ButtplugIoDevice', () => {
             buttplugDeviceMock,
             schema,
             attrs,
-            createMockValidatorFactory(),
+            createValidatorFactory(),
             stepCounts ?? new Map(),
             new EventEmitter(),
             mock<Logger>(),
@@ -104,7 +92,7 @@ describe('ButtplugIoDevice', () => {
         expect(buttplugDeviceMock.scalar).toHaveBeenCalledWith({ ActuatorType: 'Rotate', Index: 1, Scalar: 1 });
     });
 
-    it('rejects writes to read-only sensor attributes without calling buttplugClientDevice', async () => {
+    it('reports writes to read-only sensor attributes without calling buttplugClientDevice', async () => {
         const buttplugDeviceMock = mock<ButtplugClientDevice>();
         const descriptors: ButtplugIoDescriptor[] = [
             { key: 'Pressure-1', label: 'Pressure', kind: 'int' },
@@ -115,7 +103,9 @@ describe('ButtplugIoDevice', () => {
         // Untyped access, like a client sending JSON (sensor keys are read-only at type level)
         const untypedDevice: AnyDevice = device;
 
-        await expect(untypedDevice.updateDeviceData({ 'Pressure-1': 10 })).rejects.toThrow(DeviceUpdateValidationError);
+        const result = await untypedDevice.updateDeviceData({ 'Pressure-1': 10 });
+
+        expect(result.errors).toStrictEqual([{ path: '/Pressure-1', reason: 'invalid', message: 'must not be written (read-only)' }]);
 
         expect(device.getDeviceData()['Pressure-1']).toStrictEqual(5);
         expect(buttplugDeviceMock.scalar).not.toHaveBeenCalled();

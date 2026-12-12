@@ -7,8 +7,7 @@ import { spawnProcess } from '../../../../util/process.js';
 import type { PiperVirtualDeviceConfig } from './piperVirtualDeviceConfig.js';
 import DevNullStream from '../../../../util/devNullStream.js';
 import VirtualDeviceLogic from '../virtualDeviceLogic.js';
-import type { VirtualDeviceSetup } from '../virtualDeviceLogic.js';
-import type { DeviceUpdate } from '../../../device.js';
+import type { VirtualDeviceSetup, VirtualDeviceUpdateHandlers } from '../virtualDeviceLogic.js';
 import type { Static } from '@sinclair/typebox';
 import { Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
@@ -59,31 +58,27 @@ export default class PiperVirtualDeviceLogic extends VirtualDeviceLogic<
         await this.startPiper();
     }
 
-    public override async applyUpdate(
-        data: PiperAttributeValues,
-        update: DeviceUpdate<PiperAttributesSchema>,
-    ): Promise<PiperAttributeValues> {
-        // text is write-only: it's queued, not part of the device data
-        const { text, ...settings } = update;
-        const newData = { ...data, ...settings };
+    /** `queuing` first, so a text sent together with it is queued according to the new setting. */
+    public override updateHandlers(): VirtualDeviceUpdateHandlers<PiperAttributesSchema> {
+        return {
+            queuing: async (queuing, data) => Promise.resolve({ ...data, queuing }),
+            // text is write-only: it's queued, not part of the device data
+            text: async (text, data): Promise<PiperAttributeValues> => {
+                // piper may have stopped since the device was opened
+                await this.startPiper();
 
-        if (undefined === text) {
-            return newData;
-        }
+                const { queuing } = data;
+                this.pendingTexts = queuing ? [...this.pendingTexts, text] : [text];
 
-        // piper may have stopped since the device was opened
-        await this.startPiper();
+                // If queuing is disabled, we must destroy speaker to end output and wait until the
+                // stdout of piper process is drained (see stopPlayback() for details) before sending
+                if (queuing || !this.stopPlayback(() => this.sendPendingTexts())) {
+                    this.sendPendingTexts();
+                }
 
-        const { queuing } = newData;
-        this.pendingTexts = queuing ? [...this.pendingTexts, text] : [text];
-
-        // If queuing is disabled, we must destroy speaker to end output and wait until the
-        // stdout of piper process is drained (see stopPlayback() for details) before sending
-        if (queuing || !this.stopPlayback(() => this.sendPendingTexts())) {
-            this.sendPendingTexts();
-        }
-
-        return newData;
+                return data;
+            },
+        };
     }
 
     public override configureDevice(): VirtualDeviceSetup<PiperAttributesSchema> {

@@ -10,6 +10,8 @@ import type VirtualDeviceLogicFactory from './virtualDeviceLogicFactory.js';
 import type Logger from '../../../logging/Logger.js';
 import type EventEmitterFactory from '../../../factory/eventEmitterFactory.js';
 import { JSON_INDENTION_SPACES } from '../../../util/numbers.js';
+import { logError } from '../../../util/error.js';
+import { normalizeError } from '../../../util/typeUtils.js';
 
 type LogicFactoryAndConfigTuple<TLogic extends AnyVirtualDeviceLogic, TConfigSchema extends TObject> = {
     deviceLogicFactory: VirtualDeviceLogicFactory<TLogic>;
@@ -77,24 +79,41 @@ export default class GenericVirtualDeviceFactory implements VirtualDeviceFactory
         }
 
         const deviceLogic = factory.deviceLogicFactory.create(knownDevice.config);
-        await deviceLogic.open();
+        let openError: Error | undefined;
 
-        return new VirtualDevice(
-            {
-                deviceId: knownDevice.id,
-                deviceName: knownDevice.name,
-                provider: provider,
-                connectedSince: this.dateFactory.now(),
-                controllable: false,
-            },
-            '1.0.0',
-            knownDevice.type,
-            knownDevice.config,
-            deviceLogic,
-            this.jsonSchemaValidatorFactory,
-            this.eventEmitterFactory.create(),
-            this.logger,
-        );
+        try {
+            await deviceLogic.open();
+        } catch (e: unknown) {
+            // the device is created anyway and shows the error, like a device whose logic fails later on
+            openError = normalizeError(e);
+            logError(this.logger, `Could not open the logic of virtual device ${knownDevice.id}`, e);
+        }
+
+        try {
+            return new VirtualDevice(
+                {
+                    deviceId: knownDevice.id,
+                    deviceName: knownDevice.name,
+                    provider: provider,
+                    connectedSince: this.dateFactory.now(),
+                    controllable: false,
+                },
+                '1.0.0',
+                knownDevice.type,
+                knownDevice.config,
+                deviceLogic,
+                this.jsonSchemaValidatorFactory,
+                this.eventEmitterFactory.create(),
+                this.logger,
+                openError,
+            );
+        } catch (e: unknown) {
+            // the construction error is the one to report
+            await deviceLogic.close().catch((closeError: unknown) => {
+                logError(this.logger, 'Could not close the virtual device logic', closeError);
+            });
+            throw e;
+        }
     }
 
     private static capitalizeFirstLetter(str: string): string {

@@ -1,6 +1,6 @@
 import { Type } from '@sinclair/typebox';
-import type { Static, TInteger } from '@sinclair/typebox';
-import { intProperty, listProperty, rangeProperty } from '../../attribute/attributeSchema.js';
+import type { Static, TInteger, TObject, TUnsafe } from '@sinclair/typebox';
+import { boolProperty, intProperty, listProperty, rangeProperty } from '../../attribute/attributeSchema.js';
 import type { Choice } from '../../attribute/attributeSchema.js';
 import type { MenuItem, MinMaxMenuItem, MultiChoiceMenuItem, PatternsMsgResponse } from './zc95MessageFactory.js';
 import { Zc95DevicePowerChannelIndex } from './zc95Device.js';
@@ -40,76 +40,94 @@ const patternAttributeProperties = (menuItems: (MinMaxMenuItem | MultiChoiceMenu
     return properties;
 };
 
-export type Zc95SchemaInput = {
-    patterns: PatternDetail[];
-    activePatternMenuItems: (MinMaxMenuItem | MultiChoiceMenuItem)[];
-    powerChannels: { channel: Zc95DevicePowerChannelIndex, powerLimit: number }[];
+/**
+ * A plain boolean in every state, as a pattern can be started while stopped and the other way round.
+ * Typed as the value of the state, so updates mixing `patternStarted: false` with started-only attributes don't compile.
+ */
+const patternStartedProperty = <T extends boolean>(): TUnsafe<T> => Type.Unsafe<T>(boolProperty({ label: 'Pattern Started' }));
+
+/** A value per power channel, keyed like the `powerChannels` attribute. */
+export type Zc95PowerChannels = Record<'1' | '2' | '3' | '4', number>;
+
+/** The `activePattern` property, with the patterns of the device as choices. */
+export const zc95ActivePatternSchema = (patterns: PatternDetail[]): TInteger => {
+    const choices = patterns.map((pattern): Choice<TInteger> => ({ value: pattern.Id, label: pattern.Name }));
+
+    return listProperty(intProperty({ label: 'Pattern', default: 0 }), { choices });
+};
+
+export type Zc95SchemaInput =
+    | { activePattern: TInteger, patternStarted: false }
+    | {
+        activePattern: TInteger;
+        patternStarted: true;
+        patternMenuItems: (MinMaxMenuItem | MultiChoiceMenuItem)[];
+        /** `undefined` until the device reported its power limits. */
+        powerLimits: Zc95PowerChannels | undefined;
+    };
+
+const powerChannelsSchema = (powerLimits: Zc95PowerChannels): TObject<Record<Zc95DevicePowerChannelIndex, TInteger>> => {
+    const { One, Two, Three, Four } = Zc95DevicePowerChannelIndex;
+
+    return Type.Object({
+        [One]: rangeProperty(intProperty({ label: 'Channel 1', default: 0 }), { min: 0, max: powerLimits[1], incrementStep: 1 }),
+        [Two]: rangeProperty(intProperty({ label: 'Channel 2', default: 0 }), { min: 0, max: powerLimits[2], incrementStep: 1 }),
+        [Three]: rangeProperty(intProperty({ label: 'Channel 3', default: 0 }), { min: 0, max: powerLimits[3], incrementStep: 1 }),
+        [Four]: rangeProperty(intProperty({ label: 'Channel 4', default: 0 }), { min: 0, max: powerLimits[4], incrementStep: 1 }),
+    }, { additionalProperties: false });
 };
 
 /**
- * Builds a discriminated-union JSON Schema describing a zc95 device's current attributes.
- *
- * Three possible branches (discriminated on `patternStarted`):
+ * Builds the JSON Schema of a zc95 device's attributes in the given state, one of:
  * - **stopped**: `{ activePattern, patternStarted: false }`
- * - **started (loading)**: `{ activePattern, patternStarted: true, patternAttributes }` — no powerChannels yet
- * - **started (full)**: `{ activePattern, patternStarted: true, powerChannels, patternAttributes }`
+ * - **started**: `{ activePattern, patternStarted: true, patternAttributes }`, until the device reported its power limits
+ * - **started with power**: `{ activePattern, patternStarted: true, patternAttributes, powerChannels }`
  *
- * `Static<>` on the return type gives a proper TS discriminated union — no hand-written types needed.
+ * The inferred return type is the union of these three object schemas.
  */
-const findPowerLimit = (channels: Zc95SchemaInput['powerChannels'], index: Zc95DevicePowerChannelIndex): number =>
-    channels.find(c => c.channel === index)?.powerLimit ?? 0;
-
-// eslint-disable-next-line @typescript-eslint/explicit-function-return-type, @typescript-eslint/explicit-module-boundary-types -- return type must be inferred so Static<ReturnType<...>> derives the full discriminated union
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type, @typescript-eslint/explicit-module-boundary-types -- return type must be inferred so Static<ReturnType<...>> derives the union of all states
 export const zc95AttributesSchema = (input: Zc95SchemaInput) => {
-    const patternChoices: Choice<TInteger>[] = input.patterns.map((pattern): Choice<TInteger> => ({ value: pattern.Id, label: pattern.Name }));
-    const activePatternProp = listProperty(intProperty({ label: 'Pattern', default: 0 }), { choices: patternChoices });
+    if (!input.patternStarted) {
+        return Type.Object({
+            activePattern: input.activePattern,
+            patternStarted: patternStartedProperty<false>(),
+        }, { additionalProperties: false });
+    }
 
-    const stoppedSchema = Type.Object({
-        activePattern: activePatternProp,
-        patternStarted: Type.Literal(false, { 'x-label': 'Pattern Started' }),
-    }, { additionalProperties: false });
-
-    const { One, Two, Three, Four } = Zc95DevicePowerChannelIndex;
-    const hasPowerChannels = input.powerChannels.length > 0;
-
-    const powerChannelsSchema = Type.Object({
-        [One]: rangeProperty(intProperty({ label: 'Channel 1', default: 0 }), { min: 0, max: findPowerLimit(input.powerChannels, One), incrementStep: 1 }),
-        [Two]: rangeProperty(intProperty({ label: 'Channel 2', default: 0 }), { min: 0, max: findPowerLimit(input.powerChannels, Two), incrementStep: 1 }),
-        [Three]: rangeProperty(intProperty({ label: 'Channel 3', default: 0 }), { min: 0, max: findPowerLimit(input.powerChannels, Three), incrementStep: 1 }),
-        [Four]: rangeProperty(intProperty({ label: 'Channel 4', default: 0 }), { min: 0, max: findPowerLimit(input.powerChannels, Four), incrementStep: 1 }),
-    }, { additionalProperties: false });
-
-    const patternAttributesSchema = Type.Object(
-        patternAttributeProperties(input.activePatternMenuItems),
-        { additionalProperties: false },
-    );
-
-    const startedBase = {
-        activePattern: activePatternProp,
-        patternStarted: Type.Literal(true, { 'x-label': 'Pattern Started' }),
-        patternAttributes: patternAttributesSchema,
+    const startedProperties = {
+        activePattern: input.activePattern,
+        patternStarted: patternStartedProperty<true>(),
+        patternAttributes: Type.Object(patternAttributeProperties(input.patternMenuItems), { additionalProperties: false }),
     };
 
-    const startedSchemas = hasPowerChannels
-        ? [Type.Object({ ...startedBase, powerChannels: powerChannelsSchema }, { additionalProperties: false })]
-        : [
-            Type.Object(startedBase, { additionalProperties: false }),
-            Type.Object({ ...startedBase, powerChannels: powerChannelsSchema }, { additionalProperties: false }),
-        ];
+    const { powerLimits } = input;
 
-    return Type.Union([stoppedSchema, ...startedSchemas]);
+    if (powerLimits === undefined) {
+        return Type.Object(startedProperties, { additionalProperties: false });
+    }
+
+    return Type.Object({ ...startedProperties, powerChannels: powerChannelsSchema(powerLimits) }, { additionalProperties: false });
 };
 
 export type Zc95AttributesSchema = ReturnType<typeof zc95AttributesSchema>;
 
-/** Derived value type from the schema — discriminated union on `patternStarted`. */
+/** Derived value type from the schema — the started states have `patternAttributes`. */
 export type Zc95AttributeValues = Static<Zc95AttributesSchema>;
 
-/** The started branch(es) of the discriminated union — may or may not have powerChannels. */
-export type Zc95StartedAttributes = Extract<Zc95AttributeValues, { patternStarted: true }>;
+/** The schemas of a started pattern — with or without powerChannels. */
+export type Zc95StartedAttributesSchema = Extract<Zc95AttributesSchema, { properties: { patternAttributes: unknown } }>;
+
+/** `schema` of a started pattern, with power channels up to `powerLimits`. */
+export const zc95AttributesSchemaWithPowerLimits = (
+    schema: Zc95StartedAttributesSchema,
+    powerLimits: Zc95PowerChannels,
+): Zc95AttributesSchema => Type.Object({
+    ...schema.properties,
+    powerChannels: powerChannelsSchema(powerLimits),
+}, { additionalProperties: false });
+
+/** The started states — may or may not have powerChannels. */
+export type Zc95StartedAttributes = Extract<Zc95AttributeValues, { patternAttributes: unknown }>;
 
 /** Started with powerChannels present (after first PowerStatus message). */
 export type Zc95StartedWithPowerAttributes = Extract<Zc95StartedAttributes, { powerChannels: Record<string, number> }>;
-
-/** The stopped branch of the discriminated union — available after narrowing. */
-export type Zc95StoppedAttributes = Extract<Zc95AttributeValues, { patternStarted: false }>;

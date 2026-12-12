@@ -12,7 +12,7 @@ import type EventEmitterFactory from '../../../factory/eventEmitterFactory.js';
 import { logError } from '../../../util/error.js';
 import type { DetectionId } from '../../deviceId.js';
 import { DeviceId } from '../../deviceId.js';
-import { zc95AttributesSchema } from './zc95AttributesSchema.js';
+import { zc95ActivePatternSchema, zc95AttributesSchema } from './zc95AttributesSchema.js';
 import type JsonSchemaValidatorFactory from '../../../schemaValidation/JsonSchemaValidatorFactory.js';
 
 export default class Zc95DeviceFactory
@@ -82,7 +82,6 @@ export default class Zc95DeviceFactory
                 transport,
                 schema,
                 attributes,
-                availablePatterns,
                 {},
                 messageFactory,
                 messageResponseHandler,
@@ -107,9 +106,8 @@ export default class Zc95DeviceFactory
         patterns: PatternsMsgResponse['Patterns'],
     ): { schema: ReturnType<typeof zc95AttributesSchema>, attributes: Zc95AttributeValues } {
         const schema = zc95AttributesSchema({
-            patterns,
-            activePatternMenuItems: [],
-            powerChannels: [],
+            activePattern: zc95ActivePatternSchema(patterns),
+            patternStarted: false,
         });
 
         const attributes: Zc95AttributeValues = {

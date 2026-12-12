@@ -87,8 +87,8 @@ export default class AiroticDeviceFactory
 
     private static getAttributes(advertisedColors: { restColor?: string, breathInColor?: string } | undefined): AiroticAttributeValues {
         return {
-            restColor: advertisedColors?.restColor ?? `0,0,${BYTE_MAX}`,
-            breathInColor: advertisedColors?.breathInColor ?? `${BYTE_MAX},0,128`,
+            restColor: advertisedColors?.restColor,
+            breathInColor: advertisedColors?.breathInColor,
         };
     }
 

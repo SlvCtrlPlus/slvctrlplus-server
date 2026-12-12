@@ -83,6 +83,9 @@ describe('Airotic BLE device provider', () => {
         };
 
         expect(payload).toMatchObject(expectedDeviceObject);
+        // the simulator advertises no colors, so they're unknown
+        expect(payload.attributes.restColor).toBeUndefined();
+        expect(payload.attributes.breathInColor).toBeUndefined();
 
         // GET /device/:id must return the same attributes
         const resSingleDevice = await request(app.httpServer).get(`/device/${payload.deviceId}`);
@@ -135,10 +138,7 @@ describe('Airotic BLE device provider', () => {
 
         const deviceId = payload.deviceId;
 
-        // Emit the WS update and wait for the server-side async handler to complete.
-        // AiroticDevice.setAttribute does not call updateLastRefresh(), so no deviceRefreshed
-        // WS event is emitted immediately after a set. Instead we poll the REST endpoint
-        // until the attribute value is reflected.
+        // Emit the WS update and poll the REST endpoint until the attribute value is reflected.
         wsClient.emit(WebSocketEvent.deviceUpdateReceived, { deviceId, data: { restColor: '0,255,0' } });
 
         await vi.waitFor(async () => {

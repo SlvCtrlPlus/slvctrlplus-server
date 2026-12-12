@@ -1,5 +1,5 @@
 import VirtualDeviceLogic from '../virtualDeviceLogic.js';
-import type { VirtualDeviceSetup } from '../virtualDeviceLogic.js';
+import type { VirtualDeviceSetup, VirtualDeviceUpdateHandlers } from '../virtualDeviceLogic.js';
 import type { NoDeviceConfig } from '../../../deviceConfig.js';
 import { Type } from '@sinclair/typebox';
 import { strProperty } from '../../../attribute/attributeSchema.js';
@@ -28,6 +28,12 @@ export default class DisplayVirtualDeviceLogic extends VirtualDeviceLogic<Displa
             data: {
                 content: '',
             },
+        };
+    }
+
+    public override updateHandlers(): VirtualDeviceUpdateHandlers<DisplayAttributesSchema> {
+        return {
+            content: async (content, data) => Promise.resolve({ ...data, content }),
         };
     }
 }

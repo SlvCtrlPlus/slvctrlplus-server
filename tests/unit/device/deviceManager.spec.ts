@@ -5,6 +5,7 @@ import DeviceOfferRejectedError from "../../../src/device/deviceOfferRejectedErr
 import {EventEmitter} from "events";
 import { AnyDevice } from "../../../src/device/device.js";
 import TestDevice from "./testDevice.js";
+import DeviceClosedError from "../../../src/device/deviceClosedError.js";
 import Logger from "../../../src/logging/Logger.js";
 import { DeviceId, DetectionId } from "../../../src/device/deviceId.js";
 import SettingsManager from "../../../src/settings/settingsManager.js";
@@ -125,6 +126,52 @@ describe('deviceManager', () => {
         expect(mockedDeviceManagerEventEmitter.emit).toBeCalledTimes(1);
         expect(mockedDeviceManagerEventEmitter.emit).toHaveBeenCalledWith(DeviceManagerEvent.deviceDisconnected, device);
         expect(mockedLogger.child).toBeCalledWith({ name: DeviceManager.name });
+    });
+
+    describe('refresher', () => {
+        class RefreshedTestDevice extends TestDevice {
+            public refreshError: Error = new Error('no response');
+
+            public refreshCount = 0;
+
+            public override get getRefreshInterval(): number {
+                return 5;
+            }
+
+            public override async refresh(): Promise<void> {
+                this.refreshCount++;
+                return Promise.reject(this.refreshError);
+            }
+        }
+
+        const runRefresher = async (refreshError: Error): Promise<Logger> => {
+            const deviceId = DeviceId.create('test-device-id');
+            const device = new RefreshedTestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+            device.refreshError = refreshError;
+            const mockedEventEmitter = mock<EventEmitter>();
+            mockedEventEmitter.emit.mockReturnValue(true);
+            const mockedLogger = mock<Logger>();
+            mockedLogger.child.mockReturnValue(mockedLogger);
+            const deviceManager = new DeviceManager(mockedEventEmitter, mockedSettingsManager, mockedLogger);
+
+            await connectDevice(deviceManager, mockedEventEmitter, { type: 'test', detectionId: DetectionId.fromDeviceId(deviceId) }, device);
+            await vi.waitFor(() => expect(device.refreshCount).toBeGreaterThan(1));
+            await device.close();
+
+            return mockedLogger;
+        };
+
+        it('logs failed refreshes', async () => {
+            const logger = await runRefresher(new Error('no response'));
+
+            expect(logger.error).toHaveBeenCalled();
+        });
+
+        it('does not log refreshes rejected because the device started closing', async () => {
+            const logger = await runRefresher(new DeviceClosedError('Cannot refresh device as it is closed or closing'));
+
+            expect(logger.error).not.toHaveBeenCalled();
+        });
     });
 
     describe('getConnectedDevice', () => {

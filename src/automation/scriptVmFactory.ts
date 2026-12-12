@@ -3,10 +3,12 @@ import { EventEmitter } from 'events';
 import { transform } from 'sucrase';
 import type DeviceRepositoryInterface from '../repository/deviceRepositoryInterface.js';
 import type { AnyDevice } from '../device/device.js';
+import { isAnyDeviceUpdate } from '../device/device.js';
 import type Logger from '../logging/Logger.js';
 import type { ScriptVmSignalEvents } from './scriptVm.js';
 import ScriptVm, { LIFECYCLE_START } from './scriptVm.js';
 import type { DeviceId } from '../device/deviceId.js';
+import { normalizeError } from '../util/typeUtils.js';
 
 type BridgeDevice = {
     id: string;
@@ -96,11 +98,14 @@ function __createDeviceProxy(d) {
             return await __resolveDeviceData(d.id);
         },
         async updateDeviceData(update) {
-            await ${VM_REF_UPDATE_DEVICE_DATA}.apply(
+            const json = await ${VM_REF_UPDATE_DEVICE_DATA}.apply(
                 undefined,
                 [d.id, update],
-                { arguments: { copy: true }, result: { promise: true } }
+                { arguments: { copy: true }, result: { copy: true, promise: true } }
             );
+            const response = JSON.parse(json);
+            if (response.error !== undefined) throw new Error(response.error);
+            return response.result;
         }
     });
 }
@@ -232,11 +237,18 @@ export default class ScriptVmFactory
                 return deviceToBridgeJson(dev);
             }));
 
-            await jail.set(VM_REF_UPDATE_DEVICE_DATA, new ivm.Reference(async (deviceId: DeviceId, update: Record<string, unknown>): Promise<string> => {
+            // Never rejects: a rejection would also surface as unhandled rejection in the host, so errors are returned
+            // and thrown inside the script
+            await jail.set(VM_REF_UPDATE_DEVICE_DATA, new ivm.Reference(async (deviceId: DeviceId, update: unknown): Promise<string> => {
                 const dev = this.deviceRepository.getById(deviceId);
-                if (dev === null) throw new Error(`Device not found: ${deviceId}`);
-                const result = await dev.updateDeviceData(update);
-                return JSON.stringify(result);
+                if (dev === null) return JSON.stringify({ error: `Device not found: ${deviceId}` });
+                if (!isAnyDeviceUpdate(update)) return JSON.stringify({ error: 'The update must be an object of attribute values' });
+
+                try {
+                    return JSON.stringify({ result: await dev.updateDeviceData(update) });
+                } catch (e: unknown) {
+                    return JSON.stringify({ error: normalizeError(e).message });
+                }
             }));
 
             await jail.set(VM_REF_GET_DEVICES_JSON, new ivm.Reference((): string => {

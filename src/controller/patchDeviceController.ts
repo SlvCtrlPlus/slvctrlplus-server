@@ -3,12 +3,12 @@ import BaseError from 'modern-errors';
 import type ControllerInterface from './controllerInterface.js';
 import type ConnectedDeviceRepository from '../repository/connectedDeviceRepository.js';
 import type DeviceUpdaterInterface from '../device/updater/deviceUpdaterInterface.js';
-import type { AnyDeviceUpdate } from '../device/device.js';
+import { isAnyDeviceUpdate } from '../device/device.js';
 import type { DeviceId } from '../device/deviceId.js';
 import { StatusCodes } from 'http-status-codes';
-import DeviceUpdateValidationError from '../device/deviceUpdateValidationError.js';
+import DeviceClosedError from '../device/deviceClosedError.js';
 
-type PatchDeviceRequest = Request<{ deviceId: DeviceId }, unknown, AnyDeviceUpdate>;
+type PatchDeviceRequest = Request<{ deviceId: DeviceId }, unknown, unknown>;
 
 export default class PatchDeviceController implements ControllerInterface
 {
@@ -32,12 +32,17 @@ export default class PatchDeviceController implements ControllerInterface
             return;
         }
 
+        if (!isAnyDeviceUpdate(req.body)) {
+            res.status(StatusCodes.BAD_REQUEST).send('The update must be an object of attribute values');
+            return;
+        }
+
         try {
             const result = await this.deviceUpdater.update(device, req.body);
             res.status(StatusCodes.OK).json(result);
         } catch (e: unknown) {
-            if (e instanceof DeviceUpdateValidationError) {
-                res.status(StatusCodes.BAD_REQUEST).json({ validationErrors: e.validationErrors });
+            if (e instanceof DeviceClosedError) {
+                res.status(StatusCodes.CONFLICT).send(e.message);
                 return;
             }
 

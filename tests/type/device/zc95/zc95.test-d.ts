@@ -8,9 +8,9 @@ declare const device: Zc95Device;
 // --- getDeviceData returns the full union ---
 expectTypeOf(device.getDeviceData()).toEqualTypeOf<Zc95AttributeValues>();
 
-// --- The discriminant narrows the data to the started branch ---
+// --- patternAttributes narrows the data to the started states ---
 const data = device.getDeviceData();
-if (data.patternStarted) {
+if ('patternAttributes' in data) {
     expectTypeOf(data.patternAttributes).toEqualTypeOf<Record<string, number>>();
 }
 
@@ -20,7 +20,6 @@ expectTypeOf(device.updateDeviceData({ powerChannels: { 1: 50 } }))
 void device.updateDeviceData({ patternStarted: true, patternAttributes: { 5: 1 } });
 void device.updateDeviceData({ patternStarted: false });
 
-// --- ... but not updates mixing the stopped branch with started-only attributes ---
 // @ts-expect-error powerChannels only exist while a pattern is started
 void device.updateDeviceData({ patternStarted: false, powerChannels: { 1: 5 } });
 // @ts-expect-error patternAttributes only exist while a pattern is started
