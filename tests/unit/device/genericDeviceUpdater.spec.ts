@@ -1,21 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import GenericDeviceUpdater from '../../../src/device/genericDeviceUpdater.js';
-import type { AnyDevice, DeviceUpdateResult } from '../../../src/device/device.js';
+import type Device from '../../../src/device/device.js';
+import type { DeviceUpdateResult } from '../../../src/device/device.js';
 import type Logger from '../../../src/logging/Logger.js';
 import { DeviceId } from '../../../src/device/deviceId.js';
 import DeviceClosedError from '../../../src/device/deviceClosedError.js';
 import DeviceState from '../../../src/device/deviceState.js';
 
 describe('GenericDeviceUpdater', () => {
-    const failed: DeviceUpdateResult = { deviceData: {}, applied: [], errors: [{ path: '/level', reason: 'failed', message: 'no response' }] };
-    const invalid: DeviceUpdateResult = { deviceData: {}, applied: [], errors: [{ path: '/level', reason: 'invalid', message: 'must be <= 10' }] };
+    const failed: DeviceUpdateResult = { values: {}, applied: [], errors: [{ path: '/level', reason: 'failed', message: 'no response' }] };
+    const invalid: DeviceUpdateResult = { values: {}, applied: [], errors: [{ path: '/level', reason: 'invalid', message: 'must be <= 10' }] };
 
-    function createUpdater(): { updater: GenericDeviceUpdater, log: Logger, device: AnyDevice } {
+    function createUpdater(): { updater: GenericDeviceUpdater, log: Logger, device: Device } {
         const log = mock<Logger>();
         const logger = mock<Logger>();
         logger.child.mockReturnValue(log);
-        const device = mock<AnyDevice>({ getDeviceId: DeviceId.create('device') });
+        const device = mock<Device>({ getDeviceId: DeviceId.create('device') });
 
         return { updater: new GenericDeviceUpdater(logger), log, device };
     }

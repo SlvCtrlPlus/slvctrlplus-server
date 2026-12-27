@@ -1,4 +1,5 @@
-import type { AnyDevice, AnyDeviceUpdate, DeviceUpdateResult } from './device.js';
+import type Device from './device.js';
+import type { AnyDeviceUpdate, DeviceUpdateResult } from './device.js';
 import type DeviceUpdaterInterface from './updater/deviceUpdaterInterface.js';
 import type Logger from '../logging/Logger.js';
 import { logError } from '../util/error.js';
@@ -15,7 +16,7 @@ export default class GenericDeviceUpdater implements DeviceUpdaterInterface
         this.logger = logger.child({ name: GenericDeviceUpdater.name });
     }
 
-    public async update(device: AnyDevice, data: AnyDeviceUpdate): Promise<DeviceUpdateResult> {
+    public async update(device: Device, data: AnyDeviceUpdate): Promise<DeviceUpdateResult> {
         const deviceLogMsg = `device: ${device.getDeviceId} -> ${JSON.stringify(data)}`;
 
         try {
@@ -51,7 +52,7 @@ export default class GenericDeviceUpdater implements DeviceUpdaterInterface
         }
     }
 
-    private countFailedUpdate(device: AnyDevice): void {
+    private countFailedUpdate(device: Device): void {
         const failedMessageCount = (this.failedMessageCountPerDevice.get(device.getDeviceId) ?? 0) + 1;
         this.failedMessageCountPerDevice.set(device.getDeviceId, failedMessageCount);
 

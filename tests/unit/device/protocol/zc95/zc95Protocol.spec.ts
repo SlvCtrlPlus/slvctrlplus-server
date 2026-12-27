@@ -33,6 +33,19 @@ describe('Zc95Protocol', () => {
             expect(result.message).toStrictEqual(obj);
         });
 
+        it('parses a message the device sends by itself, which has no result', () => {
+            const powerStatus = {
+                Type: 'PowerStatus',
+                MsgId: -1,
+                Channels: [{ Channel: 1, OutputPower: 0, MaxOutputPower: 0, PowerLimit: 500 }],
+            };
+
+            const result = protocol.decode(Buffer.from(JSON.stringify(powerStatus)));
+
+            expectToBeSuccessfulDecodeResult(result);
+            expect(result.message).toStrictEqual(powerStatus);
+        });
+
         it('returns an error result for invalid JSON', () => {
             const result = protocol.decode(Buffer.from('not-valid-json{{'));
 

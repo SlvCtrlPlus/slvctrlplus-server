@@ -2,37 +2,57 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 import { EventEmitter } from 'events';
 import { mock } from 'vitest-mock-extended';
-import { Ajv2020 } from 'ajv/dist/2020.js';
 import { Type } from '@sinclair/typebox';
 import type { TObject, TSchema } from '@sinclair/typebox';
 import Device, { DeviceEvent } from '../../../src/device/device.js';
-import type { DeviceAttributeValues, UpdateHandlers } from '../../../src/device/device.js';
+import type { DeviceAttributeValues } from '../../../src/device/logic/deviceLogic.js';
 import DeviceState from '../../../src/device/deviceState.js';
 import { DeviceId } from '../../../src/device/deviceId.js';
 import Logger from '../../../src/logging/Logger.js';
-import JsonSchemaValidatorFactory from '../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
 import type JsonSchemaValidator from '../../../src/schemaValidation/JsonSchemaValidator.js';
-import { registerAttributeSchemaKeywords } from '../../../src/device/attribute/attributeSchemaKeywords.js';
+import { createValidatorFactory } from '../schemaValidation/createValidatorFactory.js';
+import TestDeviceLogic from './testDeviceLogic.js';
 import { listProperty, readOnlyProperty } from '../../../src/device/attribute/attributeSchema.js';
 
 type Handler = Mock<(value: unknown) => Promise<void>>;
 
+class TestTransport {
+    public readonly getInfo = vi.fn(() => ({ type: 'test' }));
+
+    public readonly close = vi.fn<() => Promise<void>>(async () => Promise.resolve());
+
+    private readonly closeCallbacks: (() => void | Promise<void>)[] = [];
+
+    public onClose(callback: () => void | Promise<void>): void {
+        this.closeCallbacks.push(callback);
+    }
+
+    /** Like a serial port being unplugged. */
+    public async closedByDevice(): Promise<void> {
+        for (const callback of this.closeCallbacks) {
+            await callback();
+        }
+    }
+}
+
 class SchemaTestDevice extends Device {
     public readonly handlers: Record<string, Handler> = {};
 
-    public readonly refreshed = vi.fn<() => Promise<void>>(async () => Promise.resolve());
+    /** Called when the logic is polled. */
+    public readonly refreshed: Mock<() => Promise<void>>;
 
-    public readonly closed = vi.fn<() => Promise<void>>(async () => Promise.resolve());
+    /** Called when the logic is closed. */
+    public readonly closed: Mock<() => Promise<void>>;
 
     /** All validators the device created, in order. */
     public readonly validators: JsonSchemaValidator<TSchema>[];
 
     public readonly log: Logger;
 
-    public constructor(schema: TObject, data: DeviceAttributeValues) {
-        const ajv = new Ajv2020({ allErrors: true, strict: true });
-        registerAttributeSchemaKeywords(ajv);
-        const validatorFactory = new JsonSchemaValidatorFactory(ajv);
+    public readonly testLogic: TestDeviceLogic;
+
+    public constructor(schema: TObject, data: DeviceAttributeValues, transport?: TestTransport) {
+        const validatorFactory = createValidatorFactory();
         const validators: JsonSchemaValidator<TSchema>[] = [];
         const create = validatorFactory.create.bind(validatorFactory);
         vi.spyOn(validatorFactory, 'create').mockImplementation((validatedSchema) => {
@@ -46,62 +66,53 @@ class SchemaTestDevice extends Device {
         const log = mock<Logger>();
         const logger = mock<Logger>();
         logger.child.mockReturnValue(log);
+        const logic = new TestDeviceLogic(schema, data);
 
         super(
-            { deviceId: DeviceId.create('foo'), deviceName: 'Foo', provider: 'dummy', connectedSince: new Date(), controllable: true },
-            schema,
-            data,
+            { deviceId: DeviceId.create('foo'), deviceName: 'Foo', provider: 'dummy', connectedSince: new Date() },
+            logic,
             validatorFactory,
-            {},
             new EventEmitter(),
             logger,
+            transport,
         );
 
+        this.testLogic = logic;
+        this.refreshed = logic.poll;
+        this.closed = logic.close;
         this.validators = validators;
         this.log = log;
     }
 
-    public get schema(): TObject {
-        return this.dataSchema;
+    public get currentSchema(): TObject {
+        return this.attributes.schema;
     }
 
-    /** Registers a handler storing the value, like a device does after its command succeeded. */
+    /** Registers a handler storing the value, like a logic does after its command succeeded. */
     public handle(key: string, before: (value: unknown) => Promise<void> | void = () => {}): Handler {
         const handler: Handler = vi.fn(async (value: unknown) => {
             await before(value);
-            this.data[key] = value;
+            this.store(key, value);
         });
         this.handlers[key] = handler;
+        this.testLogic.handlers[key] = handler;
 
         return handler;
     }
 
+    /** Changes the data of the logic. */
     public store(key: string, value: unknown): void {
-        this.data[key] = value;
+        this.testLogic.state.values[key] = value;
     }
 
+    /** Changes the schema of the logic. */
     public switchSchema(schema: TObject): void {
-        this.setSchema(schema);
+        this.testLogic.state.schema = schema;
     }
 
-    public push(operation: () => Promise<void> | void): void {
-        this.enqueue(operation);
-    }
-
-    public markAsFailed(): void {
-        this.state = DeviceState.error;
-    }
-
-    protected override updateHandlers(): UpdateHandlers<TObject> {
-        return this.handlers;
-    }
-
-    protected override async doClose(): Promise<void> {
-        await this.closed();
-    }
-
-    protected override async doRefresh(): Promise<void> {
-        await this.refreshed();
+    /** Lets the logic report a change, like after a message of the hardware. */
+    public reportChange(): void {
+        this.testLogic.events.emit('change');
     }
 }
 
@@ -132,7 +143,7 @@ describe('Device', () => {
 
             expect(calls).toStrictEqual(['level', 'name']);
             expect(result).toStrictEqual({
-                deviceData: { level: 2, name: 'b', battery: 50 },
+                values: { level: 2, name: 'b', battery: 50 },
                 applied: ['/level', '/name'],
                 errors: [],
             });
@@ -147,7 +158,7 @@ describe('Device', () => {
 
             expect(level).not.toHaveBeenCalled();
             expect(result).toStrictEqual({
-                deviceData: { level: 1, name: 'b', battery: 50 },
+                values: { level: 1, name: 'b', battery: 50 },
                 applied: ['/name'],
                 errors: [{ path: '/level', reason: 'invalid', message: 'must be <= 10' }],
             });
@@ -160,7 +171,7 @@ describe('Device', () => {
             const result = await device.updateDeviceData({ battery: 10 });
 
             expect(result.errors).toStrictEqual([{ path: '/battery', reason: 'invalid', message: 'must not be written (read-only)' }]);
-            expect(result.deviceData).toStrictEqual({ level: 1, name: 'a', battery: 50 });
+            expect(result.values).toStrictEqual({ level: 1, name: 'a', battery: 50 });
         });
 
         it('reports attributes the device does not have', async () => {
@@ -243,7 +254,7 @@ describe('Device', () => {
                 const result = await device.updateDeviceData({ group: { level: 2 } });
 
                 expect(group).toHaveBeenCalledWith({ level: 2 });
-                expect(result).toStrictEqual({ deviceData: { group: { level: 2, battery: 50 } }, applied: ['/group'], errors: [] });
+                expect(result).toStrictEqual({ values: { group: { level: 2, battery: 50 } }, applied: ['/group'], errors: [] });
             });
 
             it('reports invalid nested values with their path', async () => {
@@ -308,6 +319,8 @@ describe('Device', () => {
             device.handle('mode', (mode) => {
                 if (mode === 2) {
                     device.store('pwm', 50);
+                } else {
+                    delete device.testLogic.state.values.pwm;
                 }
 
                 device.switchSchema(mode === 2 ? withPwm : withoutPwm);
@@ -322,8 +335,8 @@ describe('Device', () => {
 
             const result = await device.updateDeviceData({ pwm: 70, mode: 2 });
 
-            expect(result).toStrictEqual({ deviceData: { mode: 2, pwm: 70 }, applied: ['/mode', '/pwm'], errors: [] });
-            expect(device.schema).toBe(withPwm);
+            expect(result).toStrictEqual({ values: { mode: 2, pwm: 70 }, applied: ['/mode', '/pwm'], errors: [] });
+            expect(device.currentSchema).toBe(withPwm);
         });
 
         it('reports an attribute the schema after the previous handler does not have', async () => {
@@ -332,18 +345,10 @@ describe('Device', () => {
             const result = await device.updateDeviceData({ mode: 1, pwm: 70 });
 
             expect(result).toStrictEqual({
-                deviceData: { mode: 1 },
+                values: { mode: 1 },
                 applied: ['/mode'],
                 errors: [{ path: '/pwm', reason: 'invalid', message: 'is not an attribute of the device' }],
             });
-        });
-
-        it('drops stored values the new schema does not know', async () => {
-            const device = createSwitchingDevice(withPwm, { mode: 2, pwm: 50 });
-
-            await device.updateDeviceData({ mode: 1 });
-
-            expect(device.getDeviceData()).toStrictEqual({ mode: 1 });
         });
 
         it('keeps data not matching the schema, as the device has applied it, and warns', async () => {
@@ -352,7 +357,7 @@ describe('Device', () => {
 
             const result = await device.updateDeviceData({ mode: 2 });
 
-            expect(result).toStrictEqual({ deviceData: { mode: 2, pwm: 50 }, applied: ['/mode'], errors: [] });
+            expect(result).toStrictEqual({ values: { mode: 2, pwm: 50 }, applied: ['/mode'], errors: [] });
             expect(device.log.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Device data does not match the schema'));
         });
 
@@ -362,7 +367,7 @@ describe('Device', () => {
 
             await device.updateDeviceData({ mode: 2 });
 
-            expect(device.schema).toBe(withoutPwm);
+            expect(device.currentSchema).toBe(withoutPwm);
             expect(device.validators).toHaveLength(1);
         });
 
@@ -382,7 +387,7 @@ describe('Device', () => {
 
             await device.updateDeviceData({ mode: 2 });
 
-            expect(device.schema).toBe(withPwm);
+            expect(device.currentSchema).toBe(withPwm);
             expect(device.getDeviceData()).toStrictEqual({ mode: 2 });
             expect(device.log.warn).toHaveBeenCalledOnce();
         });
@@ -394,16 +399,8 @@ describe('Device', () => {
             const result = await device.updateDeviceData({ mode: 2 });
 
             expect(result.applied).toStrictEqual(['/mode']);
-            expect(device.schema).toBe(withoutPwm);
+            expect(device.currentSchema).toBe(withoutPwm);
             expect(device.log.error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Could not switch to the new schema'), expect.any(Error));
-        });
-
-        it('warns when the schema is set outside of a handler, refresh or enqueued operation', () => {
-            const device = new SchemaTestDevice(withoutPwm, { mode: 1 });
-
-            device.switchSchema(withPwm);
-
-            expect(device.log.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Schema set outside'));
         });
 
         it('disposes the validator when the device is closed', async () => {
@@ -463,48 +460,53 @@ describe('Device', () => {
         });
     });
 
-    describe('enqueue', () => {
-        const schema = Type.Object({ level: Type.Integer({ maximum: 10 }) });
+    describe('changes reported by the logic', () => {
+        const schema = Type.Object({ level: Type.Integer({ maximum: 10 }), battery: Type.Integer() });
 
-        it('runs the operation after the running update and emits one refresh event', async () => {
-            const device = new SchemaTestDevice(schema, { level: 1 });
+        it('are taken after the running update, with their own refresh event', async () => {
+            const device = new SchemaTestDevice(schema, { level: 1, battery: 50 });
             const running = deferred();
             device.handle('level', async () => running.promise);
-            const events: string[] = [];
-            device.on(DeviceEvent.deviceRefreshed, () => events.push(`refreshed:${String(device.getDeviceData().level)}`));
+            const refreshed = vi.fn();
+            device.on(DeviceEvent.deviceRefreshed, refreshed);
 
             const update = device.updateDeviceData({ level: 2 });
             await vi.waitFor(() => expect(device.handlers.level).toHaveBeenCalledOnce());
-            device.push(() => { device.store('level', 3); });
+            device.store('battery', 40);
+            device.reportChange();
             await Promise.resolve();
 
-            expect(device.getDeviceData()).toStrictEqual({ level: 1 });
+            expect(device.getDeviceData()).toStrictEqual({ level: 1, battery: 50 });
 
             running.resolve();
             await update;
-            await vi.waitFor(() => expect(events).toStrictEqual(['refreshed:2', 'refreshed:3']));
+            await vi.waitFor(() => expect(refreshed).toHaveBeenCalledTimes(2));
+            expect(device.getDeviceData()).toStrictEqual({ level: 2, battery: 40 });
         });
 
-        it('logs a failing operation and keeps running the following ones', async () => {
-            const device = new SchemaTestDevice(schema, { level: 1 });
+        it('log an error if they can not be taken, following ones still are', async () => {
+            const device = new SchemaTestDevice(schema, { level: 1, battery: 50 });
+            vi.spyOn(device.testLogic, 'getState').mockImplementationOnce(() => { throw new Error('broken state'); });
 
-            device.push(() => { throw new Error('broken message'); });
-            device.push(() => { device.store('level', 3); });
+            device.reportChange();
+            device.store('level', 3);
+            device.reportChange();
 
-            await vi.waitFor(() => expect(device.getDeviceData()).toStrictEqual({ level: 3 }));
-            expect(device.log.error).toHaveBeenCalledWith('Queued operation failed: broken message', expect.any(Error));
+            await vi.waitFor(() => expect(device.getDeviceData()).toStrictEqual({ level: 3, battery: 50 }));
+            expect(device.log.error).toHaveBeenCalledWith('Could not take over a change of the device: broken state', expect.any(Error));
         });
 
-        it('skips the operation when the device is closing', async () => {
-            const device = new SchemaTestDevice(schema, { level: 1 });
-            const operation = vi.fn();
+        it('are skipped when the device is closing', async () => {
+            const device = new SchemaTestDevice(schema, { level: 1, battery: 50 });
+            const refreshed = vi.fn();
+            device.on(DeviceEvent.deviceRefreshed, refreshed);
 
             const close = device.close();
-            device.push(operation);
+            device.reportChange();
             await close;
-            await Promise.resolve();
+            await new Promise(resolve => setImmediate(resolve));
 
-            expect(operation).not.toHaveBeenCalled();
+            expect(refreshed).not.toHaveBeenCalled();
         });
     });
 
@@ -529,16 +531,6 @@ describe('Device', () => {
             expect(level).toHaveBeenNthCalledWith(1, 2);
             expect(level).toHaveBeenNthCalledWith(2, 3);
             expect(device.getState).toBe(DeviceState.ready);
-        });
-
-        it('restores the previous state after an update', async () => {
-            const device = new SchemaTestDevice(schema, { level: 1 });
-            device.handle('level');
-            device.markAsFailed();
-
-            await device.updateDeviceData({ level: 2 });
-
-            expect(device.getState).toBe(DeviceState.error);
         });
 
         it('keeps the closing state of a close started during an update', async () => {
@@ -652,6 +644,46 @@ describe('Device', () => {
             await expect(refreshing).rejects.toThrow('Cannot refresh device as it is closed or closing');
             expect(device.refreshed).not.toHaveBeenCalled();
             await close;
+        });
+    });
+
+    describe('transport', () => {
+        it('closes the transport after the device closed', async () => {
+            const transport = new TestTransport();
+            const device = new SchemaTestDevice(Type.Object({}), {}, transport);
+            const calls: string[] = [];
+            device.closed.mockImplementation(async () => { calls.push('device'); });
+            transport.close.mockImplementation(async () => { calls.push('transport'); });
+
+            await device.close();
+
+            expect(calls).toStrictEqual(['device', 'transport']);
+            expect(device.getState).toBe(DeviceState.closed);
+        });
+
+        it('closes the transport also when closing the device fails', async () => {
+            const transport = new TestTransport();
+            const device = new SchemaTestDevice(Type.Object({}), {}, transport);
+            device.closed.mockRejectedValue(new Error('cannot close'));
+
+            await expect(device.close()).rejects.toThrow('cannot close');
+
+            expect(transport.close).toHaveBeenCalledOnce();
+            expect(device.getState).toBe(DeviceState.closed);
+        });
+
+        it('closes the device when the transport closes', async () => {
+            const transport = new TestTransport();
+            const device = new SchemaTestDevice(Type.Object({}), {}, transport);
+            const disconnected = new Promise<void>((resolve) => {
+                device.on(DeviceEvent.deviceDisconnected, () => { resolve(); });
+            });
+
+            await transport.closedByDevice();
+            await disconnected;
+
+            expect(device.closed).toHaveBeenCalledOnce();
+            expect(device.getState).toBe(DeviceState.closed);
         });
     });
 });

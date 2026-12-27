@@ -8,7 +8,8 @@ import ScriptVmFactory from '../../../src/automation/scriptVmFactory.js';
 import AutomationEventType from '../../../src/automation/automationEventType.js';
 import { DeviceManagerEvent } from '../../../src/device/deviceManager.js';
 import Device from '../../../src/device/device.js';
-import type { DeviceAttributeValues, DeviceUpdate, UpdateHandlers } from '../../../src/device/device.js';
+import type { AnyDeviceUpdate } from '../../../src/device/device.js';
+import TestDeviceLogic from '../device/testDeviceLogic.js';
 import DeviceRepositoryInterface from '../../../src/repository/deviceRepositoryInterface.js';
 import Logger from '../../../src/logging/Logger.js';
 import { DeviceId } from '../../../src/device/deviceId.js';
@@ -27,32 +28,25 @@ const stubAttributesSchema = Type.Object({
     label: strProperty({ label: 'Label' }),
 });
 
-type StubAttributesSchema = typeof stubAttributesSchema;
-
-class StubDevice extends Device<StubAttributesSchema> {
-    public readonly updateCalls: Array<DeviceUpdate<StubAttributesSchema>> = [];
+class StubDevice extends Device {
+    public readonly updateCalls: AnyDeviceUpdate[] = [];
 
     public constructor(id: DeviceId, name: string) {
         const logger = mock<Logger>();
         logger.child.mockReturnValue(mock<Logger>());
+        const logic = new TestDeviceLogic(stubAttributesSchema, { label: 'hello' });
 
         super(
-            { deviceId: id, deviceName: name, provider: 'test', connectedSince: new Date(), controllable: true },
-            stubAttributesSchema,
-            { label: 'hello' },
+            { deviceId: id, deviceName: name, provider: 'test', connectedSince: new Date() },
+            logic,
             createValidatorFactory(),
-            {},
             new EventEmitter(),
             logger,
         );
-    }
 
-    protected override updateHandlers(): UpdateHandlers<StubAttributesSchema> {
-        return {
-            label: async (label) => {
-                this.updateCalls.push({ label });
-                this.data.label = label;
-            },
+        logic.handlers.label = async (label) => {
+            this.updateCalls.push({ label });
+            logic.state.values.label = label;
         };
     }
 }

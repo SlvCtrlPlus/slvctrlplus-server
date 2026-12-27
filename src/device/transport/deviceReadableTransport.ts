@@ -1,3 +1,6 @@
+/** Describes a connection, e.g. `{ type: 'ble', address: 'c4:4f:33:12:ab:cd', rssi: -90 }`. */
+export type TransportInfo = { type: string } & Record<string, string | number>;
+
 type DeviceReadableTransport = {
     /**
      * When data is received
@@ -25,6 +28,12 @@ type DeviceReadableTransport = {
      * Returns a deterministic and unique device identifier (for example hardware serial number)
      */
     getDeviceIdentifier: () => string;
+
+    /** Serialized with the device as `transport`. */
+    getInfo: () => TransportInfo;
+
+    /** Called when the info changed, e.g. a new signal strength. */
+    onInfoChange?: (callback: () => void) => void;
 };
 
 export default DeviceReadableTransport;

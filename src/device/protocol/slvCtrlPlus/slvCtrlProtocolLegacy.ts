@@ -1,6 +1,6 @@
 import { Type } from '@sinclair/typebox';
 import type { TProperties, TSchema } from '@sinclair/typebox';
-import type { DeviceAttributeValues } from '../../device.js';
+import type { DeviceAttributeValues } from '../../logic/deviceLogic.js';
 import { rangeProperty, listProperty, intProperty, floatProperty, boolProperty, strProperty, readOnlyProperty, writeOnlyProperty } from '../../attribute/attributeSchema.js';
 import type {
     KeyValuePairs, Result,
@@ -65,7 +65,7 @@ export default class SlvCtrlProtocolLegacy extends SlvCtrlProtocol
 
     public override getAttributes(responseData: KeyValuePairs): SlvCtrlPlusDeviceParseResult {
         const properties: TProperties = {};
-        const data: DeviceAttributeValues = {};
+        const values: DeviceAttributeValues = {};
 
         // attributes;connected:ro[bool],adc:rw[bool],mode:rw[118-140],levelA:rw[0-99],levelB:rw[0-99]
         for (const [attrName, attrDef] of Object.entries(responseData)) {
@@ -78,13 +78,13 @@ export default class SlvCtrlProtocolLegacy extends SlvCtrlProtocol
             // Optional: values are unknown until the device reports them
             properties[attrName] = Type.Optional(parsed.property);
 
-            // Write-only attributes are not part of the device data
+            // Write-only attributes are not part of the values
             if (true !== parsed.property.writeOnly) {
-                data[attrName] = parsed.initialValue;
+                values[attrName] = parsed.initialValue;
             }
         }
 
-        return { schema: Type.Object(properties, { additionalProperties: false }), data };
+        return { schema: Type.Object(properties, { additionalProperties: false }), values };
     }
 
     private static parseAttributeDefinition(name: string, definition: string): { property: TSchema, initialValue: unknown } | undefined {

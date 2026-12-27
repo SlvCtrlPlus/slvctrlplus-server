@@ -1,6 +1,7 @@
 import type DeviceState from './deviceState.js';
 import type { DeviceId } from './deviceId.js';
 import type { JsonObject } from '../types.js';
+import type { TransportInfo } from './transport/deviceReadableTransport.js';
 
 type SerializedDeviceBase = {
     connectedSince: Date;
@@ -9,13 +10,15 @@ type SerializedDeviceBase = {
     provider: string;
     state: DeviceState;
     errorInfo: { reason: string, occurredAt: Date } | undefined;
-    controllable: boolean;
     lastRefresh: Date | undefined;
-    /** JSON Schema describing the device's attribute shape, validation rules, and metadata. */
-    attributesSchema: JsonObject;
-    /** Current attribute values, keyed by attribute name. */
-    attributes: Record<string, unknown>;
-    config: Record<string, unknown>;
+    attributes: {
+        /** JSON Schema describing the current attributes: shape, validation rules and metadata. */
+        schema: JsonObject;
+        /** Current values, keyed by attribute name. */
+        values: Record<string, unknown>;
+    };
+    /** The connection, e.g. `{ type: 'ble', rssi: -90 }`; missing for devices without a transport of their own. */
+    transport?: TransportInfo;
 };
 
 type SerializedSlvCtrlPlusDevice = SerializedDeviceBase & {

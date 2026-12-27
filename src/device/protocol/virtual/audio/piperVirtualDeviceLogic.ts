@@ -2,12 +2,12 @@ import type { ChildProcessByStdio } from 'node:child_process';
 import Speaker from 'speaker';
 import fs from 'fs';
 import type { Readable, Writable } from 'stream';
+import type { DeviceLogic, DeviceLogicState, UpdateHandlers } from '../../../logic/deviceLogic.js';
 import type Logger from '../../../../logging/Logger.js';
 import { spawnProcess } from '../../../../util/process.js';
 import type { PiperVirtualDeviceConfig } from './piperVirtualDeviceConfig.js';
 import DevNullStream from '../../../../util/devNullStream.js';
-import VirtualDeviceLogic from '../virtualDeviceLogic.js';
-import type { VirtualDeviceSetup, VirtualDeviceUpdateHandlers } from '../virtualDeviceLogic.js';
+import { VIRTUAL_DEVICE_FIRMWARE_VERSION, VIRTUAL_DEVICE_TYPE } from '../virtualDeviceInfo.js';
 import type { Static } from '@sinclair/typebox';
 import { Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
@@ -31,15 +31,21 @@ const piperAttributesSchema = () => Type.Object({
 }, { additionalProperties: false });
 
 type PiperAttributesSchema = ReturnType<typeof piperAttributesSchema>;
-type PiperAttributeValues = Static<PiperAttributesSchema>;
 
-export default class PiperVirtualDeviceLogic extends VirtualDeviceLogic<
-    PiperAttributesSchema,
-    PiperVirtualDeviceConfig
-> {
+export default class PiperVirtualDeviceLogic implements DeviceLogic<PiperAttributesSchema> {
     private static readonly stdoutDrainIdleTimeoutMs = 500;
 
+    public readonly type = VIRTUAL_DEVICE_TYPE;
+
+    public readonly info = { deviceModel: 'piper', fwVersion: VIRTUAL_DEVICE_FIRMWARE_VERSION };
+
+    private readonly config: PiperVirtualDeviceConfig;
+
     private readonly logger: Logger;
+
+    private readonly schema = piperAttributesSchema();
+
+    private queuing = false;
 
     private piperProcess?: ChildProcessByStdio<Writable, Readable, Readable>;
     private speaker?: Speaker;
@@ -50,24 +56,36 @@ export default class PiperVirtualDeviceLogic extends VirtualDeviceLogic<
     private pendingTexts: string[] = [];
 
     public constructor(config: PiperVirtualDeviceConfig, logger: Logger) {
-        super(config);
-        this.logger = logger.child({ name: PiperVirtualDeviceLogic.name });
+        this.config = config;
+        this.logger = logger;
     }
 
-    public override async open(): Promise<void> {
+    /** Starts piper; the device only exists once piper runs. */
+    public async probe(): Promise<boolean> {
         await this.startPiper();
+
+        return true;
+    }
+
+    public getState(): DeviceLogicState<PiperAttributesSchema> {
+        return { schema: this.schema, values: { queuing: this.queuing } };
     }
 
     /** `queuing` first, so a text sent together with it is queued according to the new setting. */
-    public override updateHandlers(): VirtualDeviceUpdateHandlers<PiperAttributesSchema> {
+    public updateHandlers(): UpdateHandlers<PiperAttributesSchema> {
         return {
-            queuing: async (queuing, data) => Promise.resolve({ ...data, queuing }),
-            // text is write-only: it's queued, not part of the device data
-            text: async (text, data): Promise<PiperAttributeValues> => {
-                // piper may have stopped since the device was opened
-                await this.startPiper();
+            queuing: async (queuing): Promise<void> => {
+                this.queuing = queuing;
 
-                const { queuing } = data;
+                return Promise.resolve();
+            },
+            // text is write-only: it's queued, not part of the state
+            text: async (text): Promise<void> => {
+                if (undefined === this.piperProcess) {
+                    throw new Error('Piper is not running');
+                }
+
+                const { queuing } = this;
                 this.pendingTexts = queuing ? [...this.pendingTexts, text] : [text];
 
                 // If queuing is disabled, we must destroy speaker to end output and wait until the
@@ -76,21 +94,12 @@ export default class PiperVirtualDeviceLogic extends VirtualDeviceLogic<
                     this.sendPendingTexts();
                 }
 
-                return data;
+                return Promise.resolve();
             },
         };
     }
 
-    public override configureDevice(): VirtualDeviceSetup<PiperAttributesSchema> {
-        return {
-            schema: piperAttributesSchema(),
-            data: {
-                queuing: false,
-            },
-        };
-    }
-
-    public override async close(): Promise<void> {
+    public async close(): Promise<void> {
         this.stopPlayback();
 
         if (this.piperProcess !== undefined) {
@@ -125,10 +134,6 @@ export default class PiperVirtualDeviceLogic extends VirtualDeviceLogic<
     }
 
     private async startPiper(): Promise<void> {
-        if (undefined !== this.piperProcess) {
-            return;
-        }
-
         try {
             const modelJson = await this.readModelJson(this.config.model);
 

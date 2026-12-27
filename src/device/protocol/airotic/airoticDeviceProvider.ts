@@ -1,6 +1,7 @@
-import BaseError from 'modern-errors';
+import { EventEmitter } from 'events';
 import type DeviceManager from '../../deviceManager.js';
-import type AiroticDevice from './airoticDevice.js';
+import AiroticDeviceLogic from './airoticDeviceLogic.js';
+import type Device from '../../device.js';
 import type Logger from '../../../logging/Logger.js';
 import { promiseWithTimeout } from '../../../util/async.js';
 import type { BleDeviceDetectionInfo } from '../../transport/bleObserver.js';
@@ -9,9 +10,11 @@ import BleUartDeviceTransport from '../../transport/bleDeviceTransport.js';
 import AiroticProtocol from './airoticProtocol.js';
 import MessageResponseHandler from '../messageResponseHandler.js';
 import BleDeviceProvider from '../../provider/bleDeviceProvider.js';
-import type AiroticDeviceFactory from './airoticDeviceFactory.js';
+import type DeviceFactory from '../../deviceFactory.js';
+import type KnownDeviceRegistry from '../../knownDeviceRegistry.js';
+import { DeviceId } from '../../deviceId.js';
 
-export default class AiroticDeviceProvider extends BleDeviceProvider<AiroticDevice>
+export default class AiroticDeviceProvider extends BleDeviceProvider
 {
     public static readonly providerName = 'airotic';
 
@@ -19,26 +22,30 @@ export default class AiroticDeviceProvider extends BleDeviceProvider<AiroticDevi
     private static readonly UART_TX_CHAR_UUID = '6e400003b5a3f393e0a9e50e24dcca9e';
     private static readonly MESSAGE_ROUNDTRIP_TIMEOUT_MS = 2000;
     private static readonly TRANSPORT_OPEN_CLOSE_TIMEOUT_MS = 5000;
-    private static readonly HANDSHAKE_TIMEOUT_MS = 500;
 
-    private readonly deviceFactory: AiroticDeviceFactory;
+    private readonly deviceFactory: DeviceFactory;
+
+    private readonly knownDeviceRegistry: KnownDeviceRegistry;
 
     public constructor(
         deviceManager: DeviceManager,
         bleObserver: BleObserver,
-        deviceFactory: AiroticDeviceFactory,
+        deviceFactory: DeviceFactory,
+        knownDeviceRegistry: KnownDeviceRegistry,
         logger: Logger,
     ) {
         super(deviceManager, bleObserver, logger.child({ name: AiroticDeviceProvider.name }));
 
         this.deviceFactory = deviceFactory;
+        this.knownDeviceRegistry = knownDeviceRegistry;
     }
 
-    protected override async connectBleDevice(deviceDetectionInfo: BleDeviceDetectionInfo): Promise<AiroticDevice> {
+    protected override async connectBleDevice(deviceDetectionInfo: BleDeviceDetectionInfo): Promise<Device> {
         const transport = await promiseWithTimeout(BleUartDeviceTransport.create(
             deviceDetectionInfo.peripheral,
             AiroticDeviceProvider.UART_RX_CHAR_UUID,
             AiroticDeviceProvider.UART_TX_CHAR_UUID,
+            this.logger,
         ), AiroticDeviceProvider.TRANSPORT_OPEN_CLOSE_TIMEOUT_MS, `Timed out while creating BLE transport for device ${deviceDetectionInfo.detectionId}`);
 
         this.logger.debug(`Connected to device: ${deviceDetectionInfo.detectionId}`);
@@ -46,9 +53,15 @@ export default class AiroticDeviceProvider extends BleDeviceProvider<AiroticDevi
         const protocol = new AiroticProtocol();
         const messageResponseHandler = MessageResponseHandler.create(protocol, transport, this.logger, AiroticDeviceProvider.MESSAGE_ROUNDTRIP_TIMEOUT_MS);
 
-        const handshakeSucceeded = await this.doHandshake(messageResponseHandler);
+        const logic = new AiroticDeviceLogic(
+            messageResponseHandler,
+            transport,
+            deviceDetectionInfo.peripheral.advertisement.manufacturerData,
+            new EventEmitter(),
+            this.logger,
+        );
 
-        if (!handshakeSucceeded) {
+        if (!await logic.probe()) {
             let closeError: unknown;
 
             try {
@@ -60,25 +73,17 @@ export default class AiroticDeviceProvider extends BleDeviceProvider<AiroticDevi
             throw new Error(`Handshake failed for bottle ${deviceDetectionInfo.detectionId}`, { cause: closeError });
         }
 
-        return this.deviceFactory.create(
-            deviceDetectionInfo.detectionId,
-            deviceDetectionInfo.peripheral,
-            transport,
-            messageResponseHandler,
-            AiroticDeviceProvider.providerName,
+        const provider = AiroticDeviceProvider.providerName;
+        const knownDevice = this.knownDeviceRegistry.resolve(
+            DeviceId.fromDetectionId(deviceDetectionInfo.detectionId),
+            logic.type,
+            provider,
+            deviceDetectionInfo.peripheral.advertisement.localName,
         );
-    }
+        const device = this.deviceFactory.create(knownDevice, provider, logic, transport);
 
-    private async doHandshake(messageResponseHandler: MessageResponseHandler<AiroticProtocol>): Promise<boolean> {
-        try {
-            const answer = await messageResponseHandler.send(AiroticProtocol.createHelloMessage(), AiroticDeviceProvider.HANDSHAKE_TIMEOUT_MS);
-            this.logger.debug(`Received handshake answer: ${answer}`);
-            return true;
-        } catch (e: unknown) {
-            const error = BaseError.normalize(e);
-            this.logger.info(`Handshake failed: ${error.message}`);
-        }
+        this.knownDeviceRegistry.persist(knownDevice);
 
-        return false;
+        return device;
     }
 }

@@ -11,11 +11,11 @@ import type DeviceManager from '../deviceManager.js';
 import { logError } from '../../util/error.js';
 import type { SerialDeviceDetectionInfo } from '../transport/serialPortObserver.js';
 import type SerialPortObserver from '../transport/serialPortObserver.js';
-import type { AnyPeripheralDevice } from '../peripheralDevice.js';
+import type Device from '../device.js';
 
 export type SerialDeviceProviderPortOpenOptions = Omit<SerialPortOpenOptions<AutoDetectTypes>, 'path' | 'autoOpen'>;
 
-export default abstract class SerialDeviceProvider<D extends AnyPeripheralDevice> extends DeviceProvider<SerialDeviceDetectionInfo, D>
+export default abstract class SerialDeviceProvider extends DeviceProvider<SerialDeviceDetectionInfo>
 {
     private readonly serialPortFactory: SerialPortFactory;
 
@@ -45,7 +45,7 @@ export default abstract class SerialDeviceProvider<D extends AnyPeripheralDevice
         return deviceDetectionInfo.type === 'serial';
     }
 
-    protected override async createDevice(deviceDetectionInfo: SerialDeviceDetectionInfo): Promise<D> {
+    protected override async createDevice(deviceDetectionInfo: SerialDeviceDetectionInfo): Promise<Device> {
         const portInfo = deviceDetectionInfo.portInfo;
 
         this.logger.info(`Connection attempt for serial device '${portInfo.path}' (s/n: ${portInfo.serialNumber})`);
@@ -92,7 +92,7 @@ export default abstract class SerialDeviceProvider<D extends AnyPeripheralDevice
         return Promise.resolve();
     }
 
-    protected abstract connectSerialDevice(deviceDetectionInfo: SerialDeviceDetectionInfo, port: SerialPortStream): Promise<D>;
+    protected abstract connectSerialDevice(deviceDetectionInfo: SerialDeviceDetectionInfo, port: SerialPortStream): Promise<Device>;
 
     protected abstract getSerialDeviceProviderPortOpenOptions(portInfo: PortInfo): SerialDeviceProviderPortOpenOptions;
 }

@@ -10,7 +10,8 @@ import { normalizeError } from '../../../util/typeUtils.js';
 const MsgResponseSchema = Type.Object({
     Type: Type.String(),
     MsgId: Type.Number(),
-    Result: Type.Union([Type.Literal('OK'), Type.Literal('ERROR')]),
+    // only in responses to a command, not in messages the device sends by itself (e.g. PowerStatus)
+    Result: Type.Optional(Type.Union([Type.Literal('OK'), Type.Literal('ERROR')])),
     Error: Type.Optional(Type.String()),
 });
 

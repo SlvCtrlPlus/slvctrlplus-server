@@ -27,12 +27,14 @@ export class Zc95DeviceSimulator {
     private port: MockPortBinding | null = null;
 
     private readonly fwVersion: string;
+    private readonly serialNo: string | undefined;
     private readonly patterns: Zc95SimulatorPattern[];
 
     public readonly receivedCommands: Array<{ type: string; msgId: number; data: Record<string, unknown> }> = [];
 
-    public constructor(config?: { fwVersion?: string; patterns?: Zc95SimulatorPattern[] }) {
+    public constructor(config?: { fwVersion?: string; serialNo?: string; patterns?: Zc95SimulatorPattern[] }) {
         this.fwVersion = config?.fwVersion ?? 'test-v1.0';
+        this.serialNo = config?.serialNo;
         this.patterns = config?.patterns ?? [{ id: 0, name: 'Test Pattern', menuItems: [] }];
     }
 
@@ -107,7 +109,6 @@ export class Zc95DeviceSimulator {
         const msg = {
             Type: 'PowerStatus',
             MsgId: -1,
-            Result: 'OK',
             Channels: channels.map(c => ({
                 Channel: c.channel,
                 OutputPower: c.outputPower,
@@ -135,6 +136,7 @@ export class Zc95DeviceSimulator {
                     ZC95: this.fwVersion,
                     WsMajor: 1,
                     WsMinor: 0,
+                    ...(this.serialNo === undefined ? {} : { SerialNo: this.serialNo }),
                 };
 
             case 'GetPatterns':

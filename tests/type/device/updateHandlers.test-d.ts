@@ -1,5 +1,5 @@
 import { expectTypeOf } from 'vitest';
-import type { UpdateHandlers } from '../../../src/device/device.js';
+import type { UpdateHandlers } from '../../../src/device/logic/deviceLogic.js';
 import type { EStim2bAttributesSchema } from '../../../src/device/protocol/estim2b/estim2bAttributesSchema.js';
 import type { EStim2bMode } from '../../../src/device/protocol/estim2b/estim2bProtocol.js';
 import type { Zc95AttributesSchema } from '../../../src/device/protocol/zc95/zc95AttributesSchema.js';

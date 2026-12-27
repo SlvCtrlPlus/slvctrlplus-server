@@ -1,4 +1,5 @@
-import type { AnyDevice, AnyDeviceNotification } from './device.js';
+import type Device from './device.js';
+import type { AnyDeviceNotification } from './device.js';
 import { DeviceEvent } from './device.js';
 import type EventEmitter from 'events';
 import { SequentialTaskQueue } from '@timesplinter/sequential-task-queue';
@@ -34,14 +35,14 @@ type DisabledDetectedDevice = {
 };
 
 type DeviceManagerEventMap = {
-    [DeviceManagerEvent.deviceConnected]: [device: AnyDevice];
-    [DeviceManagerEvent.deviceDisconnected]: [device: AnyDevice];
-    [DeviceManagerEvent.deviceRefreshed]: [device: AnyDevice];
+    [DeviceManagerEvent.deviceConnected]: [device: Device];
+    [DeviceManagerEvent.deviceDisconnected]: [device: Device];
+    [DeviceManagerEvent.deviceRefreshed]: [device: Device];
     [DeviceManagerEvent.deviceDetected]: [deviceDetectionInfo: DeviceDetectionInfo];
-    [DeviceManagerEvent.deviceNotification]: [device: AnyDevice, notification: AnyDeviceNotification];
+    [DeviceManagerEvent.deviceNotification]: [device: Device, notification: AnyDeviceNotification];
 };
 
-type ConnectedDevice = { device: AnyDevice, deviceDetectionInfo: DeviceDetectionInfo };
+type ConnectedDevice = { device: Device, deviceDetectionInfo: DeviceDetectionInfo };
 
 export default class DeviceManager
 {
@@ -111,7 +112,7 @@ export default class DeviceManager
         );
     }
 
-    public async offerDevice<D extends AnyDevice>(deviceDetectionInfo: DeviceDetectionInfo, deviceOffer: () => Promise<D>): Promise<OfferResult<D>>
+    public async offerDevice(deviceDetectionInfo: DeviceDetectionInfo, deviceOffer: () => Promise<Device>): Promise<OfferResult>
     {
         if (this.isDetectedDeviceAlreadyConnected(deviceDetectionInfo.detectionId)) {
             return { successful: false, reason: new DeviceOfferRejectedError('Device is already connected') };
@@ -156,12 +157,12 @@ export default class DeviceManager
         await this.settingsChangeQueue.push(async () => this.applySettingsChange());
     }
 
-    public getConnectedDevices(): AnyDevice[]
+    public getConnectedDevices(): Device[]
     {
         return Array.from(this.connectedDevices.values(), entry => entry.device);
     }
 
-    public getConnectedDevice(deviceId: DeviceId): AnyDevice | null
+    public getConnectedDevice(deviceId: DeviceId): Device | null
     {
         return this.connectedDevices.get(deviceId)?.device ?? null;
     }
@@ -217,7 +218,7 @@ export default class DeviceManager
         return false;
     }
 
-    private registerDevice(device: AnyDevice, deviceDetectionInfo: DeviceDetectionInfo): void
+    private registerDevice(device: Device, deviceDetectionInfo: DeviceDetectionInfo): void
     {
         device.on(DeviceEvent.deviceRefreshed, d => {
             this.eventEmitter.emit(DeviceManagerEvent.deviceRefreshed, d);
@@ -271,7 +272,7 @@ export default class DeviceManager
         }
     }
 
-    private initDeviceRefresher(device: AnyDevice): void {
+    private initDeviceRefresher(device: Device): void {
         this.logger.info(`Initializing refresher for device '${device.getDeviceName}' (id: ${device.getDeviceId})`);
         const deviceRefreshIntervalMs = device.getRefreshInterval;
 

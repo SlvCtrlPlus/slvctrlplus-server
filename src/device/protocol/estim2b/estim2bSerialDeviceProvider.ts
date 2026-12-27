@@ -4,63 +4,61 @@ import type Logger from '../../../logging/Logger.js';
 import type { SerialDeviceProviderPortOpenOptions } from '../../provider/serialDeviceProvider.js';
 import SerialDeviceProvider from '../../provider/serialDeviceProvider.js';
 import EStim2bProtocol from './estim2bProtocol.js';
-import type EStim2bDeviceFactory from './estim2bDeviceFactory.js';
+import type DeviceFactory from '../../deviceFactory.js';
+import type KnownDeviceRegistry from '../../knownDeviceRegistry.js';
+import { DeviceId } from '../../deviceId.js';
 import type SerialPortFactory from '../../../factory/serialPortFactory.js';
-import type Estim2bDevice from './estim2bDevice.js';
+import EStim2bDeviceLogic from './estim2bDeviceLogic.js';
+import type Device from '../../device.js';
 import SynchronousSerialPort from '../../../serial/synchronousSerialPort.js';
 import type SerialDeviceTransportFactory from '../../transport/serialDeviceTransportFactory.js';
-import { getErrorFromDecodeResult } from '../deviceProtocol.js';
 import type DeviceManager from '../../deviceManager.js';
 import type { SerialDeviceDetectionInfo } from '../../transport/serialPortObserver.js';
 import type SerialPortObserver from '../../transport/serialPortObserver.js';
 
-export default class EStim2bSerialDeviceProvider extends SerialDeviceProvider<Estim2bDevice>
+export default class EStim2bSerialDeviceProvider extends SerialDeviceProvider
 {
     public static readonly providerName = 'estim2bSerial';
 
     private readonly transportFactory: SerialDeviceTransportFactory;
 
-    private readonly deviceFactory: EStim2bDeviceFactory;
+    private readonly deviceFactory: DeviceFactory;
+
+    private readonly knownDeviceRegistry: KnownDeviceRegistry;
 
     public constructor(
         deviceManager: DeviceManager,
         serialPortFactory: SerialPortFactory,
         serialPortObserver: SerialPortObserver,
         transportFactory: SerialDeviceTransportFactory,
-        deviceFactory: EStim2bDeviceFactory,
+        deviceFactory: DeviceFactory,
+        knownDeviceRegistry: KnownDeviceRegistry,
         logger: Logger,
     ) {
         super(deviceManager, serialPortFactory, serialPortObserver, logger.child({ name: EStim2bSerialDeviceProvider.name }));
 
         this.transportFactory = transportFactory;
         this.deviceFactory = deviceFactory;
+        this.knownDeviceRegistry = knownDeviceRegistry;
     }
 
-    protected async connectSerialDevice(deviceDetectionInfo: SerialDeviceDetectionInfo, port: SerialPortStream): Promise<Estim2bDevice> {
+    protected async connectSerialDevice(deviceDetectionInfo: SerialDeviceDetectionInfo, port: SerialPortStream): Promise<Device> {
         const parser = port.pipe(new ReadlineParser({ delimiter: '\n' }));
         const syncPort = new SynchronousSerialPort(deviceDetectionInfo.portInfo, parser, port, this.logger);
         const transport = this.transportFactory.create(syncPort, undefined, Buffer.from('\r'));
-        const estim2bProtocol = new EStim2bProtocol();
+        const logic = new EStim2bDeviceLogic(new EStim2bProtocol(), transport);
 
-        const encodedMessage = estim2bProtocol.encode(estim2bProtocol.createGetStatusCommand());
-        const response = await transport.sendAndAwaitReceive(encodedMessage);
-        const decodedResponse = estim2bProtocol.decode(response);
-
-        if ('error' in decodedResponse) {
-            throw getErrorFromDecodeResult(decodedResponse.error, response);
+        if (!await logic.probe()) {
+            throw new Error('Not an E-Stim Systems 2B');
         }
 
-        const status = decodedResponse.message;
+        this.logger.info(`Module detected: E-Stim Systems 2B ${logic.info.fwVersion} (${deviceDetectionInfo.portInfo.serialNumber})`);
 
-        this.logger.info(`Module detected: E-Stim Systems 2B ${status.firmwareVersion} (${deviceDetectionInfo.portInfo.serialNumber})`);
+        const provider = EStim2bSerialDeviceProvider.providerName;
+        // not persisted: the device has no serial number, its id only identifies the serial adapter or port
+        const knownDevice = this.knownDeviceRegistry.resolve(DeviceId.fromDetectionId(deviceDetectionInfo.detectionId), logic.type, provider);
 
-        return this.deviceFactory.create(
-            deviceDetectionInfo.detectionId,
-            estim2bProtocol,
-            transport,
-            status,
-            EStim2bSerialDeviceProvider.providerName,
-        );
+        return this.deviceFactory.create(knownDevice, provider, logic, transport);
     }
 
     protected override getSerialDeviceProviderPortOpenOptions(): SerialDeviceProviderPortOpenOptions {

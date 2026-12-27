@@ -3,7 +3,7 @@ import {mock,mockClear} from "vitest-mock-extended";
 import DeviceManager, { DeviceManagerEvent, DeviceDetectionInfo } from "../../../src/device/deviceManager.js";
 import DeviceOfferRejectedError from "../../../src/device/deviceOfferRejectedError.js";
 import {EventEmitter} from "events";
-import { AnyDevice } from "../../../src/device/device.js";
+import type Device from "../../../src/device/device.js";
 import TestDevice from "./testDevice.js";
 import DeviceClosedError from "../../../src/device/deviceClosedError.js";
 import Logger from "../../../src/logging/Logger.js";
@@ -34,7 +34,7 @@ describe('deviceManager', () => {
     // Announces the device and immediately offers it for connection, simulating a provider that
     // synchronously reacts to the announcement - the only way to get a device registered through
     // the public API now that addDevice() is private.
-    const connectDevice = (manager: DeviceManager, mockedEventEmitter: ReturnType<typeof mock<EventEmitter>>, deviceInfo: DeviceDetectionInfo, device: AnyDevice) => {
+    const connectDevice = (manager: DeviceManager, mockedEventEmitter: ReturnType<typeof mock<EventEmitter>>, deviceInfo: DeviceDetectionInfo, device: Device) => {
         let offerPromise!: ReturnType<DeviceManager['offerDevice']>;
 
         reactToDetection(mockedEventEmitter, () => {
@@ -57,7 +57,7 @@ describe('deviceManager', () => {
         const deviceManager = new DeviceManager(mockedDeviceManagerEventEmitter, mockedSettingsManager, mockedLogger);
 
         const deviceId = DeviceId.create('test-device-id');
-        const device = new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+        const device = new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter());
         const deviceInfo: DeviceDetectionInfo = { type: 'test', detectionId: DetectionId.fromDeviceId(deviceId) };
 
         // New device connected
@@ -79,7 +79,7 @@ describe('deviceManager', () => {
     it('removes device from managed devices and emits event on disconnect', async () => {
 
         const deviceId = DeviceId.create('test-device-id');
-        const device = new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+        const device = new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter());
         const deviceInfo: DeviceDetectionInfo = { type: 'test', detectionId: DetectionId.fromDeviceId(deviceId) };
 
         const mockedDeviceManagerEventEmitter = mock<EventEmitter>();
@@ -104,7 +104,7 @@ describe('deviceManager', () => {
     it('emits an event on device update', async () => {
 
         const deviceId = DeviceId.create('test-device-id');
-        const device = new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+        const device = new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter());
         const deviceInfo: DeviceDetectionInfo = { type: 'test', detectionId: DetectionId.fromDeviceId(deviceId) };
 
         const mockedDeviceManagerEventEmitter = mock<EventEmitter>();
@@ -146,7 +146,7 @@ describe('deviceManager', () => {
 
         const runRefresher = async (refreshError: Error): Promise<Logger> => {
             const deviceId = DeviceId.create('test-device-id');
-            const device = new RefreshedTestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+            const device = new RefreshedTestDevice(deviceId, 'Foo', new Date(), new EventEmitter());
             device.refreshError = refreshError;
             const mockedEventEmitter = mock<EventEmitter>();
             mockedEventEmitter.emit.mockReturnValue(true);
@@ -187,7 +187,7 @@ describe('deviceManager', () => {
             const manager = new DeviceManager(mockedEventEmitter, mockedSettingsManager, mockedLogger);
 
             const deviceId = DeviceId.create('known-device-uuid');
-            const device = new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+            const device = new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter());
             const deviceInfo: DeviceDetectionInfo = { type: 'test', detectionId: DetectionId.fromDeviceId(deviceId) };
 
             await connectDevice(manager, mockedEventEmitter, deviceInfo, device);
@@ -230,7 +230,7 @@ describe('deviceManager', () => {
             // is genuinely in progress) when the second announce comes in - that's what's under
             // test here, distinct from the "nothing ever offered" behavior below.
             reactToDetection(mockedEventEmitter, () => {
-                void manager.offerDevice(deviceInfo, () => new Promise<AnyDevice>(() => {}));
+                void manager.offerDevice(deviceInfo, () => new Promise<Device>(() => {}));
             });
 
             manager.announceDetectedDevice(deviceInfo);
@@ -262,7 +262,7 @@ describe('deviceManager', () => {
         it('does not emit event when device is already connected', async () => {
             const manager = new DeviceManager(mockedEventEmitter, mockedSettingsManager, mockedLogger);
 
-            const device = new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+            const device = new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter());
             await connectDevice(manager, mockedEventEmitter, deviceInfo, device);
             mockClear(mockedEventEmitter);
 
@@ -280,7 +280,7 @@ describe('deviceManager', () => {
             // announceDetectedDevice() no longer opens/reserves anything proactively - offer()
             // lazily opens its own queue, so a provider calling offerDevice() later succeeds
             // rather than being told the device is "not available anymore".
-            const result = await manager.offerDevice(deviceInfo, () => Promise.resolve(new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter())));
+            const result = await manager.offerDevice(deviceInfo, () => Promise.resolve(new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter())));
             expect(result.successful).toBe(true);
         });
 
@@ -339,7 +339,7 @@ describe('deviceManager', () => {
         it('runs the first offer immediately and adds the device on success', async () => {
             const manager = new DeviceManager(mockedEventEmitter, mockedSettingsManager, mockedLogger);
 
-            const device = new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+            const device = new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter());
             const result = await connectDevice(manager, mockedEventEmitter, deviceInfo, device);
 
             expect(result).toStrictEqual({ successful: true, device });
@@ -391,7 +391,7 @@ describe('deviceManager', () => {
             // Announced (detection id happens to match the disabled known device) - the provider
             // still gets a chance to offer it, but addDevice() rejects it once connected since
             // it's disabled, parking it in pending retry.
-            const device = new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+            const device = new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter());
             const result = await connectDevice(manager, mockedEventEmitter, deviceInfo, device);
             expect(result.successful).toBe(false);
 
@@ -416,8 +416,8 @@ describe('deviceManager', () => {
 
             const manager = new DeviceManager(mockedEventEmitter, settingsManager, mockedLogger);
 
-            let resolveOffer!: (device: AnyDevice) => void;
-            const offerPromise = new Promise<AnyDevice>((resolve) => { resolveOffer = resolve; });
+            let resolveOffer!: (device: Device) => void;
+            const offerPromise = new Promise<Device>((resolve) => { resolveOffer = resolve; });
             let offerStarted = false;
             let resultPromise!: ReturnType<DeviceManager['offerDevice']>;
 
@@ -438,7 +438,7 @@ describe('deviceManager', () => {
             manager.revokeDetectedDevice(deviceInfo);
 
             // The connect attempt only succeeds now, after the revoke already settled the caller.
-            const device = new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+            const device = new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter());
             resolveOffer(device);
 
             const result = await resultPromise;
@@ -525,7 +525,7 @@ describe('deviceManager', () => {
 
             const manager = new DeviceManager(mockedEventEmitter, settingsManager, mockedLogger);
 
-            const device = new TestDevice(canonicalId, 'Foo', new Date(), false, new EventEmitter());
+            const device = new TestDevice(canonicalId, 'Foo', new Date(), new EventEmitter());
 
             const result = await connectDevice(manager, mockedEventEmitter, deviceInfo, device);
 
@@ -545,7 +545,7 @@ describe('deviceManager', () => {
 
             const manager = new DeviceManager(mockedEventEmitter, settingsManager, mockedLogger);
 
-            const device = new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+            const device = new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter());
 
             const result = await connectDevice(manager, mockedEventEmitter, deviceInfo, device);
 
@@ -575,7 +575,7 @@ describe('deviceManager', () => {
             mockedEventEmitter.emit.mockReturnValue(true);
             const manager = new DeviceManager(mockedEventEmitter, settingsManager, mockedLogger);
 
-            const device = new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+            const device = new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter());
             await connectDevice(manager, mockedEventEmitter, deviceInfo, device);
             expect(manager.getConnectedDevices()).toHaveLength(1);
 
@@ -606,7 +606,7 @@ describe('deviceManager', () => {
 
             const manager = new DeviceManager(mockedEventEmitter, settingsManager, mockedLogger);
 
-            const device = new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+            const device = new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter());
             await connectDevice(manager, mockedEventEmitter, deviceInfo, device);
             expect(manager.getConnectedDevices()).toHaveLength(1);
 
@@ -641,7 +641,7 @@ describe('deviceManager', () => {
             mockedEventEmitter.emit.mockReturnValue(true);
             const manager = new DeviceManager(mockedEventEmitter, settingsManager, mockedLogger);
 
-            const device = new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+            const device = new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter());
             await connectDevice(manager, mockedEventEmitter, deviceInfo, device);
 
             await manager.onSettingsChanged();
@@ -670,7 +670,7 @@ describe('deviceManager', () => {
 
             // Simulate a provider that connected a device via the detected-device pipeline whose
             // final id turns out to belong to a disabled device.
-            const device = new TestDevice(canonicalId, 'Foo', new Date(), false, new EventEmitter());
+            const device = new TestDevice(canonicalId, 'Foo', new Date(), new EventEmitter());
             const result = await connectDevice(manager, mockedEventEmitter, deviceInfo, device);
             expect(result.successful).toBe(false);
 
@@ -705,7 +705,7 @@ describe('deviceManager', () => {
 
             const manager = new DeviceManager(mockedEventEmitter, settingsManager, mockedLogger);
 
-            const device = new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+            const device = new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter());
             await connectDevice(manager, mockedEventEmitter, deviceInfo, device);
 
             mockClear(mockedEventEmitter);

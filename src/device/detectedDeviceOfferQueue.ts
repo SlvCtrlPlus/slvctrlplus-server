@@ -1,17 +1,17 @@
 import type { CancellationToken } from '@timesplinter/sequential-task-queue';
 import { sequentialTaskQueueEvents, SequentialTaskQueue } from '@timesplinter/sequential-task-queue';
-import type { AnyDevice } from './device.js';
+import type Device from './device.js';
 import type { DeviceDetectionInfo } from './deviceManager.js';
 import DeviceOfferRejectedError from './deviceOfferRejectedError.js';
 import type Logger from '../logging/Logger.js';
 import { logError } from '../util/error.js';
 import type { DetectionId } from './deviceId.js';
 
-export type OfferResult<D extends AnyDevice> =
-    | { successful: true, device: D }
+export type OfferResult =
+    | { successful: true, device: Device }
     | { successful: false, reason: unknown };
 
-type DeviceOffer<D extends AnyDevice> = (cancellationToken: CancellationToken) => Promise<D | DeviceOfferRejectedError>;
+type DeviceOffer = (cancellationToken: CancellationToken) => Promise<Device | DeviceOfferRejectedError>;
 
 export default class DetectedDeviceOfferQueue
 {
@@ -23,7 +23,7 @@ export default class DetectedDeviceOfferQueue
         this.logger = logger;
     }
 
-    public async offer<D extends AnyDevice>(deviceDetectionInfo: DeviceDetectionInfo, deviceOffer: DeviceOffer<D>): Promise<OfferResult<D>>
+    public async offer(deviceDetectionInfo: DeviceDetectionInfo, deviceOffer: DeviceOffer): Promise<OfferResult>
     {
         const detectionId = deviceDetectionInfo.detectionId;
         const queue = this.getOrCreateQueue(detectionId);
@@ -38,7 +38,7 @@ export default class DetectedDeviceOfferQueue
         const task = queue.push(async (cancellationToken: CancellationToken) => this.runOffer(deviceOffer, cancellationToken));
 
         return task.then(
-            (result: OfferResult<D>): OfferResult<D> => {
+            (result: OfferResult): OfferResult => {
                 if (result.successful) {
                     // Reject every other still-queued offer for this detection id without them
                     // ever running, since this device has already been claimed.
@@ -50,7 +50,7 @@ export default class DetectedDeviceOfferQueue
             // Reached either if the offer was cancelled while still queued (never even starting -
             // our callback above never ran) or if deviceOffer() itself rejected/threw uncaught -
             // translate both the same way.
-            (reason: unknown): OfferResult<D> => ({
+            (reason: unknown): OfferResult => ({
                 successful: false,
                 reason: reason,
             }),
@@ -114,10 +114,10 @@ export default class DetectedDeviceOfferQueue
         return queue;
     }
 
-    private async runOffer<D extends AnyDevice>(
-        deviceOffer: DeviceOffer<D>,
+    private async runOffer(
+        deviceOffer: DeviceOffer,
         cancellationToken: CancellationToken,
-    ): Promise<OfferResult<D>> {
+    ): Promise<OfferResult> {
         const device = await deviceOffer(cancellationToken);
 
         if (device instanceof DeviceOfferRejectedError) {

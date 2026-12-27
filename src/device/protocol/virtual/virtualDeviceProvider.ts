@@ -1,6 +1,6 @@
 import DeviceProvider from '../../provider/deviceProvider.js';
 import type Logger from '../../../logging/Logger.js';
-import type { AnyVirtualDevice } from './virtualDevice.js';
+import type Device from '../../device.js';
 import type KnownDevice from '../../../settings/knownDevice.js';
 import type SettingsManager from '../../../settings/settingsManager.js';
 import SettingsEventType from '../../../settings/settingsEventType.js';
@@ -17,7 +17,7 @@ export type VirtualDeviceDetectionInfo = DeviceDetectionInfo & {
     knownDevice: KnownDevice;
 };
 
-export default class VirtualDeviceProvider extends DeviceProvider<VirtualDeviceDetectionInfo, AnyVirtualDevice>
+export default class VirtualDeviceProvider extends DeviceProvider<VirtualDeviceDetectionInfo>
 {
     public static readonly providerName = 'virtual';
 
@@ -59,7 +59,7 @@ export default class VirtualDeviceProvider extends DeviceProvider<VirtualDeviceD
         return deviceDetectionInfo.type === 'virtual';
     }
 
-    protected override async createDevice(deviceDetectionInfo: VirtualDeviceDetectionInfo): Promise<AnyVirtualDevice> {
+    protected override async createDevice(deviceDetectionInfo: VirtualDeviceDetectionInfo): Promise<Device> {
         this.logger.info(`Virtual device detected: ${deviceDetectionInfo.knownDevice.name}`, deviceDetectionInfo.knownDevice);
 
         return this.deviceFactory.create(deviceDetectionInfo.knownDevice, VirtualDeviceProvider.providerName);

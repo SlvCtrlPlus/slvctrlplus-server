@@ -5,20 +5,20 @@ import DeviceOfferRejectedError from '../deviceOfferRejectedError.js';
 import type Logger from '../../logging/Logger.js';
 import { asyncHandler } from '../../util/async.js';
 import { logError } from '../../util/error.js';
-import type { AnyDevice } from '../device.js';
+import type Device from '../device.js';
 import { DeviceEvent } from '../device.js';
 import type { DeviceId } from '../deviceId.js';
 import BaseError from 'modern-errors';
 
-export type AnyDeviceProvider = DeviceProvider<DeviceDetectionInfo, AnyDevice>;
+export type AnyDeviceProvider = DeviceProvider<DeviceDetectionInfo>;
 
-export default abstract class DeviceProvider<DDI extends DeviceDetectionInfo, D extends AnyDevice>
+export default abstract class DeviceProvider<DDI extends DeviceDetectionInfo>
 {
     protected readonly deviceManager: DeviceManager;
 
     protected readonly logger: Logger;
 
-    private readonly connectedDevices = new Map<DeviceId, D>();
+    private readonly connectedDevices = new Map<DeviceId, Device>();
 
     private readonly deviceDetectedListener: (deviceDetectionInfo: DeviceDetectionInfo) => void;
 
@@ -92,11 +92,11 @@ export default abstract class DeviceProvider<DDI extends DeviceDetectionInfo, D 
         return !this.running;
     }
 
-    protected getConnectedDevices(): IterableIterator<D> {
+    protected getConnectedDevices(): IterableIterator<Device> {
         return this.connectedDevices.values();
     }
 
-    protected getConnectedDevice(deviceId: DeviceId): D | undefined {
+    protected getConnectedDevice(deviceId: DeviceId): Device | undefined {
         return this.connectedDevices.get(deviceId);
     }
 
@@ -107,7 +107,7 @@ export default abstract class DeviceProvider<DDI extends DeviceDetectionInfo, D 
 
     protected abstract canHandleDeviceDetectionInfo(deviceDetectionInfo: DeviceDetectionInfo): deviceDetectionInfo is DDI;
 
-    protected abstract createDevice(deviceDetectionInfo: DDI): Promise<D>;
+    protected abstract createDevice(deviceDetectionInfo: DDI): Promise<Device>;
 
     private async handleDeviceDetection(deviceDetectionInfo: DeviceDetectionInfo): Promise<void> {
         if (!this.canHandleDeviceDetectionInfo(deviceDetectionInfo)) {
@@ -130,7 +130,7 @@ export default abstract class DeviceProvider<DDI extends DeviceDetectionInfo, D 
         }
     }
 
-    private async createAndRegisterDevice(deviceDetectionInfo: DDI): Promise<D>
+    private async createAndRegisterDevice(deviceDetectionInfo: DDI): Promise<Device>
     {
         const device = await this.createDevice(deviceDetectionInfo);
 

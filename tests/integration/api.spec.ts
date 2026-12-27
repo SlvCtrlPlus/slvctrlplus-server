@@ -53,15 +53,17 @@ describe('REST API', () => {
                 fwVersion: '1.0.0',
                 state: 'READY',
                 type: 'virtual',
-                controllable: false,
-                config: { min: 0, max: 100 },
-                attributesSchema: expect.objectContaining({
-                    type: 'object',
-                    properties: expect.objectContaining({
-                        value: expect.objectContaining({
-                            type: 'integer',
-                            readOnly: true,
-                            'x-label': 'Random number',
+                attributes: expect.objectContaining({
+                    schema: expect.objectContaining({
+                        type: 'object',
+                        properties: expect.objectContaining({
+                            value: expect.objectContaining({
+                                type: 'integer',
+                                readOnly: true,
+                                'x-label': 'Random number',
+                                minimum: 0,
+                                maximum: 100,
+                            }),
                         }),
                     }),
                 }),

@@ -1,13 +1,8 @@
-import type { DeviceAttributeValues } from '../../device.js';
+import type { DeviceAttributeValues } from '../../logic/deviceLogic.js';
 import type { TObject } from '@sinclair/typebox';
 import type { DecodeResult, InferMessage, InferResponse, MessageWithResponse } from '../deviceProtocol.js';
 import type DeviceProtocol from '../deviceProtocol.js';
 
-export type DeviceInfo = {
-    deviceType: string;
-    fwVersion: number;
-    protocolVersion: number;
-};
 export type KeyValuePairs = Record<string, string>;
 export type Result = {
     status: 'ok' | 'error' | 'unknown';
@@ -27,7 +22,7 @@ export type SlvCtrlProtocolMessage = MessageWithResponse<SlvCtrlProtocolCommand,
 
 export type SlvCtrlPlusDeviceParseResult = {
     schema: TObject;
-    data: DeviceAttributeValues;
+    values: DeviceAttributeValues;
 };
 
 export default abstract class SlvCtrlProtocol implements DeviceProtocol<SlvCtrlProtocolMessage>

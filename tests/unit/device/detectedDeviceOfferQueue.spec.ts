@@ -4,7 +4,7 @@ import { EventEmitter } from 'events';
 import DetectedDeviceOfferQueue from '../../../src/device/detectedDeviceOfferQueue.js';
 import DeviceOfferRejectedError from '../../../src/device/deviceOfferRejectedError.js';
 import { DeviceDetectionInfo } from '../../../src/device/deviceManager.js';
-import { AnyDevice } from '../../../src/device/device.js';
+import type Device from '../../../src/device/device.js';
 import { DeviceId, DetectionId } from '../../../src/device/deviceId.js';
 import Logger from '../../../src/logging/Logger.js';
 import TestDevice from './testDevice.js';
@@ -26,7 +26,7 @@ describe('DetectedDeviceOfferQueue', () => {
 
             expect(queue.has(detectionId)).toBe(false);
 
-            const pendingPromise = queue.offer(deviceInfo, () => new Promise<AnyDevice>(() => {}));
+            const pendingPromise = queue.offer(deviceInfo, () => new Promise<Device>(() => {}));
 
             await vi.waitFor(() => expect(queue.has(detectionId)).toBe(true));
 
@@ -38,7 +38,7 @@ describe('DetectedDeviceOfferQueue', () => {
     describe('offer', () => {
         it('lazily opens a queue and runs the offer even without any prior activity for the detection id', async () => {
             const queue = new DetectedDeviceOfferQueue(mockedLogger);
-            const device = new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+            const device = new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter());
 
             const result = await queue.offer(deviceInfo, () => Promise.resolve(device));
 
@@ -48,23 +48,23 @@ describe('DetectedDeviceOfferQueue', () => {
         it('does not run a second offer while the first is still pending', async () => {
             const queue = new DetectedDeviceOfferQueue(mockedLogger);
 
-            let resolveFirstOffer!: (device: AnyDevice) => void;
-            const firstOfferPromise = new Promise<AnyDevice>((resolve) => { resolveFirstOffer = resolve; });
-            const secondOfferFn = vi.fn(() => Promise.resolve(new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter())));
+            let resolveFirstOffer!: (device: Device) => void;
+            const firstOfferPromise = new Promise<Device>((resolve) => { resolveFirstOffer = resolve; });
+            const secondOfferFn = vi.fn(() => Promise.resolve(new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter())));
 
             const firstResultPromise = queue.offer(deviceInfo, () => firstOfferPromise);
             queue.offer(deviceInfo, secondOfferFn);
 
             expect(secondOfferFn).not.toHaveBeenCalled();
 
-            resolveFirstOffer(new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter()));
+            resolveFirstOffer(new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter()));
             await firstResultPromise;
         });
 
         it('hands off to the next queued offer when the first one throws', async () => {
             const queue = new DetectedDeviceOfferQueue(mockedLogger);
 
-            const device = new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+            const device = new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter());
             const offerError = new Error('connection failed');
 
             const firstResultPromise = queue.offer(deviceInfo, () => Promise.reject(offerError));
@@ -78,7 +78,7 @@ describe('DetectedDeviceOfferQueue', () => {
 
         it('hands off to the next queued offer when the first device is rejected', async () => {
             const rejection = new DeviceOfferRejectedError('rejected');
-            const secondDevice = new TestDevice(DeviceId.create('device-1-second'), 'Foo', new Date(), false, new EventEmitter());
+            const secondDevice = new TestDevice(DeviceId.create('device-1-second'), 'Foo', new Date(), new EventEmitter());
 
             const queue = new DetectedDeviceOfferQueue(mockedLogger);
 
@@ -98,7 +98,7 @@ describe('DetectedDeviceOfferQueue', () => {
 
             expect(queue.has(detectionId)).toBe(false);
 
-            const pendingPromise = queue.offer(deviceInfo, () => new Promise<AnyDevice>(() => {}));
+            const pendingPromise = queue.offer(deviceInfo, () => new Promise<Device>(() => {}));
             expect(queue.has(detectionId)).toBe(true);
 
             queue.closeAll(new DeviceOfferRejectedError('test cleanup'));
@@ -108,9 +108,9 @@ describe('DetectedDeviceOfferQueue', () => {
         it('rejects other queued offers with DeviceOfferRejectedError once a device is claimed', async () => {
             const queue = new DetectedDeviceOfferQueue(mockedLogger);
 
-            let resolveFirstOffer!: (device: AnyDevice) => void;
-            const firstOfferPromise = new Promise<AnyDevice>((resolve) => { resolveFirstOffer = resolve; });
-            const device = new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+            let resolveFirstOffer!: (device: Device) => void;
+            const firstOfferPromise = new Promise<Device>((resolve) => { resolveFirstOffer = resolve; });
+            const device = new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter());
 
             const firstResultPromise = queue.offer(deviceInfo, () => firstOfferPromise);
             const secondResultPromise = queue.offer(deviceInfo, () => Promise.reject(new Error('should never run')));
@@ -133,7 +133,7 @@ describe('DetectedDeviceOfferQueue', () => {
             const queue = new DetectedDeviceOfferQueue(mockedLogger);
 
             // First offer never settles on its own, so it's still holding the queue when closed
-            const pendingPromise = queue.offer(deviceInfo, () => new Promise<AnyDevice>(() => {}));
+            const pendingPromise = queue.offer(deviceInfo, () => new Promise<Device>(() => {}));
 
             queue.closeAll(new DeviceOfferRejectedError('revoked'));
 
@@ -145,8 +145,8 @@ describe('DetectedDeviceOfferQueue', () => {
         it('closes a device whose offer resolves after the queue was cleared, without accepting it', async () => {
             const queue = new DetectedDeviceOfferQueue(mockedLogger);
 
-            let resolveOffer!: (device: AnyDevice) => void;
-            const offerPromise = new Promise<AnyDevice>((resolve) => { resolveOffer = resolve; });
+            let resolveOffer!: (device: Device) => void;
+            const offerPromise = new Promise<Device>((resolve) => { resolveOffer = resolve; });
             let offerStarted = false;
             const resultPromise = queue.offer(deviceInfo, () => {
                 offerStarted = true;
@@ -161,7 +161,7 @@ describe('DetectedDeviceOfferQueue', () => {
             // Device physically disappears while the offer is still in flight.
             queue.closeAll(new DeviceOfferRejectedError('revoked'));
 
-            const device = new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+            const device = new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter());
             const closeSpy = vi.spyOn(device, 'close');
 
             // The offer only settles now, after the queue was already cleared - the caller
@@ -179,7 +179,7 @@ describe('DetectedDeviceOfferQueue', () => {
             const queue = new DetectedDeviceOfferQueue(mockedLogger);
 
             let rejectStaleOffer!: (reason: unknown) => void;
-            const staleOfferPromise = new Promise<AnyDevice>((_resolve, reject) => { rejectStaleOffer = reject; });
+            const staleOfferPromise = new Promise<Device>((_resolve, reject) => { rejectStaleOffer = reject; });
             let staleOfferStarted = false;
             const staleResultPromise = queue.offer(deviceInfo, () => {
                 staleOfferStarted = true;
@@ -195,8 +195,8 @@ describe('DetectedDeviceOfferQueue', () => {
 
             // Re-detected under the same detection id - offer() lazily opens a fresh queue, with
             // its own still-pending offer.
-            let resolveFreshOffer!: (device: AnyDevice) => void;
-            const freshOfferPromise = new Promise<AnyDevice>((resolve) => { resolveFreshOffer = resolve; });
+            let resolveFreshOffer!: (device: Device) => void;
+            const freshOfferPromise = new Promise<Device>((resolve) => { resolveFreshOffer = resolve; });
             const freshResultPromise = queue.offer(deviceInfo, () => freshOfferPromise);
 
             // The stale offer only fails now, well after it was cleared and superseded - while
@@ -210,7 +210,7 @@ describe('DetectedDeviceOfferQueue', () => {
             // the stale processing had wrongly wiped the still-valid queue).
             const secondResultPromise = queue.offer(deviceInfo, () => Promise.reject(new Error('should never run')));
 
-            const freshDevice = new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+            const freshDevice = new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter());
             resolveFreshOffer(freshDevice);
 
             const [freshResult, secondResult] = await Promise.all([freshResultPromise, secondResultPromise]);
@@ -227,8 +227,8 @@ describe('DetectedDeviceOfferQueue', () => {
             const queue = new DetectedDeviceOfferQueue(mockedLogger);
             const otherDetectionId = DetectionId.create('device-2');
 
-            const firstResultPromise = queue.offer(deviceInfo, () => new Promise<AnyDevice>(() => {}));
-            const secondResultPromise = queue.offer({ type: 'test', detectionId: otherDetectionId }, () => new Promise<AnyDevice>(() => {}));
+            const firstResultPromise = queue.offer(deviceInfo, () => new Promise<Device>(() => {}));
+            const secondResultPromise = queue.offer({ type: 'test', detectionId: otherDetectionId }, () => new Promise<Device>(() => {}));
 
             queue.closeAll(new DeviceOfferRejectedError('reset'));
 
@@ -259,7 +259,7 @@ describe('DetectedDeviceOfferQueue', () => {
             let offerStarted = false;
             const resultPromise = queue.offer(deviceInfo, () => {
                 offerStarted = true;
-                return new Promise<AnyDevice>(() => {});
+                return new Promise<Device>(() => {});
             });
 
             await vi.waitFor(() => expect(offerStarted).toBe(true));
@@ -284,7 +284,7 @@ describe('DetectedDeviceOfferQueue', () => {
             queue.revoke(detectionId, new DeviceOfferRejectedError('device disappeared'));
             queue.dropIfRevoked(detectionId);
 
-            const device = new TestDevice(deviceId, 'Foo', new Date(), false, new EventEmitter());
+            const device = new TestDevice(deviceId, 'Foo', new Date(), new EventEmitter());
             const result = await queue.offer(deviceInfo, () => Promise.resolve(device));
 
             expect(result).toStrictEqual({ successful: true, device });

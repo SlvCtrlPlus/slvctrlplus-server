@@ -62,20 +62,21 @@ describe('E-Stim Systems 2B serial device provider', () => {
         const expectedDeviceObject = {
             provider: EStim2bSerialDeviceProvider.providerName,
             type: 'estim2b',
-            attributesSchema: {
-                type: 'object',
-                properties: {
-                    mode: { type: 'integer' },
-                    channelALevel: { type: 'integer', minimum: 0, maximum: 100 },
-                    channelBLevel: { type: 'integer', minimum: 0, maximum: 100 },
-                    highPowerMode: { type: 'boolean' },
-                    channelsJoined: { type: 'boolean', readOnly: true },
-                    batteryStatus: { type: 'string', readOnly: true },
-                    pulseFrequency: { type: 'integer', minimum: 2, maximum: 100 },
-                    pulsePwm: { type: 'integer', minimum: 2, maximum: 100 },
+            attributes: {
+                schema: {
+                    type: 'object',
+                    properties: {
+                        mode: { type: 'integer' },
+                        channelALevel: { type: 'integer', minimum: 0, maximum: 100 },
+                        channelBLevel: { type: 'integer', minimum: 0, maximum: 100 },
+                        highPowerMode: { type: 'boolean' },
+                        channelsJoined: { type: 'boolean', readOnly: true },
+                        batteryStatus: { type: 'string', readOnly: true },
+                        pulseFrequency: { type: 'integer', minimum: 2, maximum: 100 },
+                        pulsePwm: { type: 'integer', minimum: 2, maximum: 100 },
+                    },
                 },
             },
-            config: {},
         };
 
         expect(payload).toMatchObject(expectedDeviceObject);
@@ -109,13 +110,13 @@ describe('E-Stim Systems 2B serial device provider', () => {
 
         const resAfterPatch = await request(app.httpServer).get(`/device/${deviceId}`);
         expect(resAfterPatch.status).toBe(200);
-        expect(resAfterPatch.body.attributes.channelALevel).toBe(50);
+        expect(resAfterPatch.body.attributes.values.channelALevel).toBe(50);
 
         const deviceRefreshed = waitForNextWsEvent(
             wsEmitSpy,
             WebSocketEvent.deviceRefreshed,
             5000,
-            ([device]) => device.attributes.channelALevel === 80,
+            ([device]) => device.attributes.values.channelALevel === 80,
         );
 
         wsClient.emit(WebSocketEvent.deviceUpdateReceived, { deviceId, data: { channelALevel: 80 } });
@@ -139,8 +140,8 @@ describe('E-Stim Systems 2B serial device provider', () => {
             WebSocketEvent.deviceRefreshed,
             5000,
             ([p]) => p.deviceId === deviceId
-                && p.attributes?.channelALevel === 80
-                && p.attributes?.highPowerMode === true,
+                && p.attributes?.values.channelALevel === 80
+                && p.attributes?.values.highPowerMode === true,
         );
 
         simulator.setChannelALevel(80);
@@ -150,8 +151,10 @@ describe('E-Stim Systems 2B serial device provider', () => {
         const expectedPayload = {
             deviceId,
             attributes: {
-                channelALevel: 80,
-                highPowerMode: true,
+                values: {
+                    channelALevel: 80,
+                    highPowerMode: true,
+                },
             },
         };
 

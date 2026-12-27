@@ -11,7 +11,7 @@ import { createTestDevice } from '../device/testDevice.js';
 
 describe('DeviceUpdateHandler', () => {
     const deviceId = DeviceId.create('device-id');
-    const result = { deviceData: {}, applied: ['/foo'], errors: [] };
+    const result = { values: {}, applied: ['/foo'], errors: [] };
 
     let repository: MockProxy<ConnectedDeviceRepository>;
     let updater: MockProxy<DeviceUpdaterInterface>;

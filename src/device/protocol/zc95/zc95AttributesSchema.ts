@@ -3,7 +3,7 @@ import type { Static, TInteger, TObject, TUnsafe } from '@sinclair/typebox';
 import { boolProperty, intProperty, listProperty, rangeProperty } from '../../attribute/attributeSchema.js';
 import type { Choice } from '../../attribute/attributeSchema.js';
 import type { MenuItem, MinMaxMenuItem, MultiChoiceMenuItem, PatternsMsgResponse } from './zc95MessageFactory.js';
-import { Zc95DevicePowerChannelIndex } from './zc95Device.js';
+import { Zc95DevicePowerChannelIndex } from './zc95MessageFactory.js';
 
 type PatternDetail = PatternsMsgResponse['Patterns'][number];
 

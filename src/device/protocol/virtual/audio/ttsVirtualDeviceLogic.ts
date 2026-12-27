@@ -1,11 +1,10 @@
-import VirtualDeviceLogic from '../virtualDeviceLogic.js';
-import type { VirtualDeviceSetup, VirtualDeviceUpdateHandlers } from '../virtualDeviceLogic.js';
 import say from 'say';
+import { Type } from '@sinclair/typebox';
+import type { DeviceLogic, DeviceLogicState, UpdateHandlers } from '../../../logic/deviceLogic.js';
 import type Logger from '../../../../logging/Logger.js';
 import type { TtsVirtualDeviceConfig } from './ttsVirtualDeviceConfig.js';
-import type { Static } from '@sinclair/typebox';
-import { Type } from '@sinclair/typebox';
 import { strProperty, boolProperty, intProperty, readOnlyProperty, writeOnlyProperty } from '../../../attribute/attributeSchema.js';
+import { VIRTUAL_DEVICE_FIRMWARE_VERSION, VIRTUAL_DEVICE_TYPE } from '../virtualDeviceInfo.js';
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 const ttsAttributesSchema = () => Type.Object({
@@ -16,13 +15,22 @@ const ttsAttributesSchema = () => Type.Object({
 }, { additionalProperties: false });
 
 type TtsAttributesSchema = ReturnType<typeof ttsAttributesSchema>;
-type TtsAttributeValues = Static<TtsAttributesSchema>;
 
-export default class TtsVirtualDeviceLogic extends VirtualDeviceLogic<
-    TtsAttributesSchema,
-    TtsVirtualDeviceConfig
-> {
-    private static readonly REFRESH_INTERVAL_MS = 175;
+export default class TtsVirtualDeviceLogic implements DeviceLogic<TtsAttributesSchema> {
+    public readonly type = VIRTUAL_DEVICE_TYPE;
+
+    public readonly info = { deviceModel: 'tts', fwVersion: VIRTUAL_DEVICE_FIRMWARE_VERSION };
+
+    /** Speech progress is only taken by the device when polled. */
+    public readonly pollInterval = 175;
+
+    private readonly config: TtsVirtualDeviceConfig;
+
+    private readonly logger: Logger;
+
+    private readonly schema = ttsAttributesSchema();
+
+    private queuing = false;
 
     private ttsEntries: string[] = [];
 
@@ -31,25 +39,33 @@ export default class TtsVirtualDeviceLogic extends VirtualDeviceLogic<
 
     private speechCounter = 0;
 
-    private readonly logger: Logger;
-
     public constructor(config: TtsVirtualDeviceConfig, logger: Logger) {
-        super(config);
-        this.logger = logger.child({ name: TtsVirtualDeviceLogic.name });
+        this.config = config;
+        this.logger = logger;
     }
 
-    /** Speech progress is only reported to clients with the refresh event. */
-    public override get refreshInterval(): number {
-        return TtsVirtualDeviceLogic.REFRESH_INTERVAL_MS;
+    public async probe(): Promise<boolean> {
+        return Promise.resolve(true);
+    }
+
+    public getState(): DeviceLogicState<TtsAttributesSchema> {
+        return {
+            schema: this.schema,
+            values: { speaking: undefined !== this.currentSpeech, queuing: this.queuing, queueLength: this.ttsEntries.length },
+        };
     }
 
     /** `queuing` first, so a text sent together with it is queued according to the new setting. */
-    public override updateHandlers(): VirtualDeviceUpdateHandlers<TtsAttributesSchema> {
+    public updateHandlers(): UpdateHandlers<TtsAttributesSchema> {
         return {
-            queuing: async (queuing, data) => Promise.resolve({ ...data, queuing }),
-            // text is write-only: it's queued, not part of the device data
-            text: async (text, data): Promise<TtsAttributeValues> => {
-                if (!data.queuing) {
+            queuing: async (queuing): Promise<void> => {
+                this.queuing = queuing;
+
+                return Promise.resolve();
+            },
+            // text is write-only: it's queued, not part of the state
+            text: async (text): Promise<void> => {
+                if (!this.queuing) {
                     this.ttsEntries = [];
                     this.stopSpeaking();
                 }
@@ -57,31 +73,16 @@ export default class TtsVirtualDeviceLogic extends VirtualDeviceLogic<
                 this.ttsEntries.push(text);
                 this.speakNext();
 
-                return this.refresh(data);
+                return Promise.resolve();
             },
         };
     }
 
-    public override async close(): Promise<void> {
+    public async close(): Promise<void> {
         this.ttsEntries = [];
         this.stopSpeaking();
 
         return Promise.resolve();
-    }
-
-    public override async refresh(data: TtsAttributeValues): Promise<TtsAttributeValues> {
-        return Promise.resolve({ ...data, speaking: undefined !== this.currentSpeech, queueLength: this.ttsEntries.length });
-    }
-
-    public override configureDevice(): VirtualDeviceSetup<TtsAttributesSchema> {
-        return {
-            schema: ttsAttributesSchema(),
-            data: {
-                speaking: false,
-                queuing: false,
-                queueLength: 0,
-            },
-        };
     }
 
     private speakNext(): void {

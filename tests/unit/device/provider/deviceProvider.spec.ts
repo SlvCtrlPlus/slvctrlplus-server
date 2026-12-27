@@ -3,7 +3,7 @@ import { mock } from 'vitest-mock-extended';
 import EventEmitter from 'events';
 import DeviceProvider from '../../../../src/device/provider/deviceProvider.js';
 import DeviceManager, { DeviceDetectionInfo, DeviceManagerEvent } from '../../../../src/device/deviceManager.js';
-import { AnyDevice } from '../../../../src/device/device.js';
+import type Device from '../../../../src/device/device.js';
 import Logger from '../../../../src/logging/Logger.js';
 import SettingsManager from '../../../../src/settings/settingsManager.js';
 import Settings from '../../../../src/settings/settings.js';
@@ -11,7 +11,7 @@ import KnownDevice from '../../../../src/settings/knownDevice.js';
 import { DeviceId, DetectionId } from '../../../../src/device/deviceId.js';
 import TestDevice from '../testDevice.js';
 
-class TestProvider extends DeviceProvider<DeviceDetectionInfo, AnyDevice>
+class TestProvider extends DeviceProvider<DeviceDetectionInfo>
 {
     public doStartCalls = 0;
     public doStopCalls = 0;
@@ -24,8 +24,8 @@ class TestProvider extends DeviceProvider<DeviceDetectionInfo, AnyDevice>
         return false;
     }
 
-    protected createDevice(deviceDetectionInfo: DeviceDetectionInfo): Promise<AnyDevice> {
-        return Promise.resolve(new TestDevice(DeviceId.fromDetectionId(deviceDetectionInfo.detectionId), 'Foo', new Date(), false, new EventEmitter()));
+    protected createDevice(deviceDetectionInfo: DeviceDetectionInfo): Promise<Device> {
+        return Promise.resolve(new TestDevice(DeviceId.fromDetectionId(deviceDetectionInfo.detectionId), 'Foo', new Date(), new EventEmitter()));
     }
 
     protected override async doStart(): Promise<void> {
@@ -39,7 +39,7 @@ class TestProvider extends DeviceProvider<DeviceDetectionInfo, AnyDevice>
 
 // Actually handles detection, so restart tests can prove detected devices are added again -
 // not just that start()/stop()/doStart()/doStop() bookkeeping runs.
-class DetectingTestProvider extends DeviceProvider<DeviceDetectionInfo, AnyDevice>
+class DetectingTestProvider extends DeviceProvider<DeviceDetectionInfo>
 {
     public constructor(deviceManager: DeviceManager) {
         super(deviceManager, mock<Logger>());
@@ -49,8 +49,8 @@ class DetectingTestProvider extends DeviceProvider<DeviceDetectionInfo, AnyDevic
         return deviceDetectionInfo.type === 'test';
     }
 
-    protected createDevice(deviceDetectionInfo: DeviceDetectionInfo): Promise<AnyDevice> {
-        return Promise.resolve(new TestDevice(DeviceId.fromDetectionId(deviceDetectionInfo.detectionId), 'Foo', new Date(), false, new EventEmitter()));
+    protected createDevice(deviceDetectionInfo: DeviceDetectionInfo): Promise<Device> {
+        return Promise.resolve(new TestDevice(DeviceId.fromDetectionId(deviceDetectionInfo.detectionId), 'Foo', new Date(), new EventEmitter()));
     }
 
     // Exposes the protected getConnectedDevice() so tests can check the provider's own
@@ -62,9 +62,9 @@ class DetectingTestProvider extends DeviceProvider<DeviceDetectionInfo, AnyDevic
 
 // createDevice() resolution is controlled from outside via the injected promise, to simulate a
 // slow connect attempt that's still in flight when the provider gets stopped.
-class SlowCreateDeviceProvider extends DeviceProvider<DeviceDetectionInfo, AnyDevice>
+class SlowCreateDeviceProvider extends DeviceProvider<DeviceDetectionInfo>
 {
-    public constructor(deviceManager: DeviceManager, private readonly createDevicePromise: Promise<AnyDevice>) {
+    public constructor(deviceManager: DeviceManager, private readonly createDevicePromise: Promise<Device>) {
         super(deviceManager, mock<Logger>());
     }
 
@@ -72,19 +72,19 @@ class SlowCreateDeviceProvider extends DeviceProvider<DeviceDetectionInfo, AnyDe
         return deviceDetectionInfo.type === 'test';
     }
 
-    protected createDevice(_deviceDetectionInfo: DeviceDetectionInfo): Promise<AnyDevice> {
+    protected createDevice(_deviceDetectionInfo: DeviceDetectionInfo): Promise<Device> {
         return this.createDevicePromise;
     }
 }
 
 // Tracks onConnectFailed() calls so tests can assert it does/doesn't run for a given rejection.
-class TrackingTestProvider extends DeviceProvider<DeviceDetectionInfo, AnyDevice>
+class TrackingTestProvider extends DeviceProvider<DeviceDetectionInfo>
 {
     public onConnectFailedCalls = 0;
 
     public constructor(
         deviceManager: DeviceManager,
-        private readonly createDeviceFn: (deviceDetectionInfo: DeviceDetectionInfo) => Promise<AnyDevice>
+        private readonly createDeviceFn: (deviceDetectionInfo: DeviceDetectionInfo) => Promise<Device>
     ) {
         super(deviceManager, mock<Logger>());
     }
@@ -93,7 +93,7 @@ class TrackingTestProvider extends DeviceProvider<DeviceDetectionInfo, AnyDevice
         return deviceDetectionInfo.type === 'test';
     }
 
-    protected createDevice(deviceDetectionInfo: DeviceDetectionInfo): Promise<AnyDevice> {
+    protected createDevice(deviceDetectionInfo: DeviceDetectionInfo): Promise<Device> {
         return this.createDeviceFn(deviceDetectionInfo);
     }
 
@@ -213,8 +213,8 @@ describe('DeviceProvider', () => {
 
             const deviceManager = new DeviceManager(new EventEmitter(), settingsManager, logger);
 
-            let resolveCreateDevice!: (device: AnyDevice) => void;
-            const createDevicePromise = new Promise<AnyDevice>((resolve) => { resolveCreateDevice = resolve });
+            let resolveCreateDevice!: (device: Device) => void;
+            const createDevicePromise = new Promise<Device>((resolve) => { resolveCreateDevice = resolve });
 
             const provider = new SlowCreateDeviceProvider(deviceManager, createDevicePromise);
             await provider.start();
@@ -224,7 +224,7 @@ describe('DeviceProvider', () => {
             // Provider is stopped while createDevice() is still pending
             await provider.stop();
 
-            const device = new TestDevice(DeviceId.create('device-stopped'), 'Foo', new Date(), false, new EventEmitter());
+            const device = new TestDevice(DeviceId.create('device-stopped'), 'Foo', new Date(), new EventEmitter());
             const closeSpy = vi.spyOn(device, 'close');
 
             resolveCreateDevice(device);
@@ -267,7 +267,7 @@ describe('DeviceProvider', () => {
             const provider = new TrackingTestProvider(
                 deviceManager,
                 (deviceDetectionInfo) => {
-                    const device = new TestDevice(DeviceId.fromDetectionId(deviceDetectionInfo.detectionId), 'Foo', new Date(), false, new EventEmitter());
+                    const device = new TestDevice(DeviceId.fromDetectionId(deviceDetectionInfo.detectionId), 'Foo', new Date(), new EventEmitter());
                     closeSpy = vi.spyOn(device, 'close');
                     return Promise.resolve(device);
                 }

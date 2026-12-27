@@ -2,7 +2,7 @@ import ivm from 'isolated-vm';
 import { EventEmitter } from 'events';
 import { transform } from 'sucrase';
 import type DeviceRepositoryInterface from '../repository/deviceRepositoryInterface.js';
-import type { AnyDevice } from '../device/device.js';
+import type Device from '../device/device.js';
 import { isAnyDeviceUpdate } from '../device/device.js';
 import type Logger from '../logging/Logger.js';
 import type { ScriptVmSignalEvents } from './scriptVm.js';
@@ -15,11 +15,11 @@ type BridgeDevice = {
     name: string;
 };
 
-const toBridgeDevice = (device: AnyDevice): BridgeDevice => {
+const toBridgeDevice = (device: Device): BridgeDevice => {
     return { id: device.getDeviceId, name: device.getDeviceName };
 };
 
-export const deviceToBridgeJson = (device: AnyDevice): string => {
+export const deviceToBridgeJson = (device: Device): string => {
     return JSON.stringify(toBridgeDevice(device));
 };
 

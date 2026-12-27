@@ -1,33 +1,34 @@
 import { ReadlineParser, ReadyParser } from 'serialport';
 import type { SerialPortStream } from '@serialport/stream';
 import type { PortInfo } from '@serialport/bindings-interface';
-import type SlvCtrlPlusDeviceFactory from './slvCtrlPlusDeviceFactory.js';
+import type DeviceFactory from '../../deviceFactory.js';
+import type KnownDeviceRegistry from '../../knownDeviceRegistry.js';
+import { DeviceId } from '../../deviceId.js';
+import SlvCtrlPlusDeviceLogic from './slvCtrlPlusDeviceLogic.js';
+import type Device from '../../device.js';
 import SynchronousSerialPort from '../../../serial/synchronousSerialPort.js';
 import type SerialDeviceTransportFactory from '../../transport/serialDeviceTransportFactory.js';
 import type Logger from '../../../logging/Logger.js';
 import type { SerialDeviceProviderPortOpenOptions } from '../../provider/serialDeviceProvider.js';
 import SerialDeviceProvider from '../../provider/serialDeviceProvider.js';
 import type SerialPortFactory from '../../../factory/serialPortFactory.js';
-import BaseError from 'modern-errors';
 import SlvCtrlProtocol from './slvCtrlProtocol.js';
-import type DeviceBidirectionalTransport from '../../transport/deviceBidirectionalTransport.js';
 import type DeviceManager from '../../deviceManager.js';
-import type GenericSlvCtrlPlusDevice from './genericSlvCtrlPlusDevice.js';
 import type { SerialDeviceDetectionInfo } from '../../transport/serialPortObserver.js';
 import type SerialPortObserver from '../../transport/serialPortObserver.js';
 
-export default class SlvCtrlPlusSerialDeviceProvider extends SerialDeviceProvider<GenericSlvCtrlPlusDevice>
+export default class SlvCtrlPlusSerialDeviceProvider extends SerialDeviceProvider
 {
     public static readonly providerName = 'slvCtrlPlusSerial';
 
     private static readonly SERIAL_READY_BYTE = 0x07;
     private static readonly SERIAL_READY_BYTE_TIMEOUT_MS = 3000;
-    private static readonly HANDSHAKE_TIMEOUT_MS = 250;
-    private static readonly HANDSHAKE_MAX_RETRIES = 4;
 
     private static readonly arduinoVendorId = '2341';
 
-    private readonly slvCtrlPlusDeviceFactory: SlvCtrlPlusDeviceFactory;
+    private readonly deviceFactory: DeviceFactory;
+
+    private readonly knownDeviceRegistry: KnownDeviceRegistry;
 
     private readonly deviceTransportFactory: SerialDeviceTransportFactory;
 
@@ -35,30 +36,38 @@ export default class SlvCtrlPlusSerialDeviceProvider extends SerialDeviceProvide
         deviceManager: DeviceManager,
         serialPortFactory: SerialPortFactory,
         serialPortObserver: SerialPortObserver,
-        deviceFactory: SlvCtrlPlusDeviceFactory,
+        deviceFactory: DeviceFactory,
+        knownDeviceRegistry: KnownDeviceRegistry,
         deviceTransportFactory: SerialDeviceTransportFactory,
         logger: Logger,
     ) {
         super(deviceManager, serialPortFactory, serialPortObserver, logger.child({ name: SlvCtrlPlusSerialDeviceProvider.name }));
-        this.slvCtrlPlusDeviceFactory = deviceFactory;
+        this.deviceFactory = deviceFactory;
+        this.knownDeviceRegistry = knownDeviceRegistry;
         this.deviceTransportFactory = deviceTransportFactory;
     }
 
-    protected async connectSerialDevice(deviceDetectionInfo: SerialDeviceDetectionInfo, port: SerialPortStream): Promise<GenericSlvCtrlPlusDevice>
+    protected async connectSerialDevice(deviceDetectionInfo: SerialDeviceDetectionInfo, port: SerialPortStream): Promise<Device>
     {
         const parser = port.pipe(new ReadlineParser({ delimiter: SlvCtrlProtocol.EOF }));
         const syncPort = new SynchronousSerialPort(deviceDetectionInfo.portInfo, parser, port, this.logger);
         const transport = this.deviceTransportFactory.create(syncPort, undefined, Buffer.from(SlvCtrlProtocol.EOF));
 
-        await this.performHandshakeWithRetries(transport, SlvCtrlPlusSerialDeviceProvider.HANDSHAKE_MAX_RETRIES);
+        const logic = new SlvCtrlPlusDeviceLogic(transport, this.logger);
 
-        const device = await this.slvCtrlPlusDeviceFactory.create(
-            deviceDetectionInfo.detectionId,
-            transport,
-            SlvCtrlPlusSerialDeviceProvider.providerName,
-        );
+        if (!await logic.probe()) {
+            throw new Error('Not a SlvCtrl+ device');
+        }
 
-        this.logger.info(`Module detected: ${device.getDeviceModel} (${deviceDetectionInfo.portInfo.serialNumber})`);
+        const { deviceModel } = logic.info;
+        const provider = SlvCtrlPlusSerialDeviceProvider.providerName;
+        // known by its model, not by the type of the logic
+        const knownDevice = this.knownDeviceRegistry.resolve(DeviceId.fromDetectionId(deviceDetectionInfo.detectionId), deviceModel, provider);
+        const device = this.deviceFactory.create(knownDevice, provider, logic, transport);
+
+        this.knownDeviceRegistry.persist(knownDevice);
+
+        this.logger.info(`Module detected: ${deviceModel} (${deviceDetectionInfo.portInfo.serialNumber})`);
 
         return device;
     }
@@ -93,25 +102,5 @@ export default class SlvCtrlPlusSerialDeviceProvider extends SerialDeviceProvide
                 resolve();
             });
         });
-    }
-
-    private async performHandshakeWithRetries(transport: DeviceBidirectionalTransport, maxAttempts: number): Promise<void> {
-        let lastError;
-
-        for (let i = 1; i <= maxAttempts; i++) {
-            try {
-                await transport.sendAndAwaitReceive(
-                    Buffer.from(`clear`),
-                    SlvCtrlPlusSerialDeviceProvider.HANDSHAKE_TIMEOUT_MS,
-                );
-                return;
-            } catch (e: unknown) {
-                const error = BaseError.normalize(e);
-                this.logger.info(`Retrying because handshake attempt ${i} failed: ${error.message}`);
-                if (i === maxAttempts) lastError = e;
-            }
-        }
-
-        throw lastError;
     }
 }

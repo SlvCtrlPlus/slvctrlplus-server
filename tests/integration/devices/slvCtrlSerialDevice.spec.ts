@@ -71,23 +71,24 @@ describe('SlvCtrl serial device provider', () => {
         const expectedDeviceObject = {
             provider: SlvCtrlPlusSerialDeviceProvider.providerName,
             type: 'slvCtrlPlus',
-            attributesSchema: {
-                type: 'object',
-                properties: {
-                    connected: { type: 'boolean', readOnly: true },
-                    enabled: { type: 'boolean' },
-                    counter: { type: 'integer', readOnly: true },
-                    level: { type: 'integer' },
-                    temperature: { type: 'number', readOnly: true },
-                    gain: { type: 'number' },
-                    label: { type: 'string', readOnly: true },
-                    mode: { type: 'string' },
-                    intensity: { type: 'integer', minimum: 0, maximum: 100 },
-                    preset: { type: 'string' },
-                    channel: { type: (protocol === 'legacy') ? 'string' : 'integer' },
+            attributes: {
+                schema: {
+                    type: 'object',
+                    properties: {
+                        connected: { type: 'boolean', readOnly: true },
+                        enabled: { type: 'boolean' },
+                        counter: { type: 'integer', readOnly: true },
+                        level: { type: 'integer' },
+                        temperature: { type: 'number', readOnly: true },
+                        gain: { type: 'number' },
+                        label: { type: 'string', readOnly: true },
+                        mode: { type: 'string' },
+                        intensity: { type: 'integer', minimum: 0, maximum: 100 },
+                        preset: { type: 'string' },
+                        channel: { type: (protocol === 'legacy') ? 'string' : 'integer' },
+                    },
                 },
             },
-            config: {},
             deviceModel: deviceType,
             fwVersion: 1,
         };
@@ -131,11 +132,11 @@ describe('SlvCtrl serial device provider', () => {
 
         const resAfterPatch = await request(app.httpServer).get(`/device/${deviceId}`);
         expect(resAfterPatch.status).toBe(200);
-        expect(resAfterPatch.body.attributes.level).toBe(7);
+        expect(resAfterPatch.body.attributes.values.level).toBe(7);
 
         // Set attribute value via Websocket
         const deviceRefreshed = waitForNextWsEvent(wsEmitSpy, WebSocketEvent.deviceRefreshed, 5000, ([p]) => {
-            return p.deviceId === deviceId && p.attributes?.level === 9;
+            return p.deviceId === deviceId && p.attributes?.values.level === 9;
         });
 
         wsClient.emit(WebSocketEvent.deviceUpdateReceived, { deviceId, data: { level: 9 } });
@@ -163,8 +164,8 @@ describe('SlvCtrl serial device provider', () => {
             WebSocketEvent.deviceRefreshed,
             5000,
             ([p]) => p.deviceId === deviceId
-                && p.attributes?.level === 8
-                && p.attributes?.enabled === true,
+                && p.attributes?.values.level === 8
+                && p.attributes?.values.enabled === true,
         );
 
         simulator.setValue('level', '8');
@@ -175,8 +176,10 @@ describe('SlvCtrl serial device provider', () => {
         const expectedPayload = {
             deviceId,
             attributes: {
-                level: 8,
-                enabled: true,
+                values: {
+                    level: 8,
+                    enabled: true,
+                },
             },
         };
 

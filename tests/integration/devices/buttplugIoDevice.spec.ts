@@ -78,16 +78,18 @@ describe('Buttplug.io device lifecycle', () => {
             provider: ButtplugIoWebsocketDeviceProvider.providerName,
             type: 'buttplugIo',
             attributes: {
-                'Vibrate-0': 0,
-                'Oscillate-1': false,
-                'Pressure-0': 0,
-            },
-            attributesSchema: {
-                type: 'object',
-                properties: {
-                    'Vibrate-0': { type: 'integer', minimum: 0, maximum: 20 },
-                    'Oscillate-1': { type: 'boolean' },
-                    'Pressure-0': { type: 'integer', readOnly: true, minimum: 0, maximum: 100 },
+                values: {
+                    'Vibrate-0': 0,
+                    'Oscillate-1': false,
+                    'Pressure-0': 0,
+                },
+                schema: {
+                    type: 'object',
+                    properties: {
+                        'Vibrate-0': { type: 'integer', minimum: 0, maximum: 20 },
+                        'Oscillate-1': { type: 'boolean' },
+                        'Pressure-0': { type: 'integer', readOnly: true, minimum: 0, maximum: 100 },
+                    },
                 },
             },
         };
@@ -164,12 +166,12 @@ describe('Buttplug.io device lifecycle', () => {
             wsEmitSpy,
             WebSocketEvent.deviceRefreshed,
             5000,
-            ([device]) => device.attributes['Pressure-0'] === nextReading,
+            ([device]) => device.attributes.values['Pressure-0'] === nextReading,
         );
         simulator.setSensorReading(deviceIndex, 0, nextReading);
         const [payloadDeviceRefreshed] = await deviceRefreshed;
 
-        const expectedPayload = { deviceId: payloadDeviceConnected.deviceId, attributes: { 'Pressure-0': nextReading } };
+        const expectedPayload = { deviceId: payloadDeviceConnected.deviceId, attributes: { values: { 'Pressure-0': nextReading } } };
 
         expect(payloadDeviceRefreshed).toMatchObject(expectedPayload);
 

@@ -1,4 +1,5 @@
-import type { AnyDevice, AnyDeviceNotification } from '../device/device.js';
+import type Device from '../device/device.js';
+import type { AnyDeviceNotification } from '../device/device.js';
 import type { WriteStream } from 'fs';
 import fs from 'fs';
 import readLastLines from 'read-last-lines';
@@ -11,8 +12,8 @@ import { deviceToBridgeJson } from './scriptVmFactory.js';
 import type ScriptVm from './scriptVm.js';
 
 export type SupportedDeviceEvent =
-    | { type: DeviceManagerEvent.deviceConnected | DeviceManagerEvent.deviceDisconnected | DeviceManagerEvent.deviceRefreshed, device: AnyDevice, args: [] }
-    | { type: DeviceManagerEvent.deviceNotification, device: AnyDevice, args: [notification: AnyDeviceNotification] };
+    | { type: DeviceManagerEvent.deviceConnected | DeviceManagerEvent.deviceDisconnected | DeviceManagerEvent.deviceRefreshed, device: Device, args: [] }
+    | { type: DeviceManagerEvent.deviceNotification, device: Device, args: [notification: AnyDeviceNotification] };
 
 type ScriptRuntimeEvents = {
     [AutomationEventType.consoleLog]: (data: string) => void;

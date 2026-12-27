@@ -3,7 +3,6 @@ import type ControllerInterface from './controllerInterface.js';
 import { StatusCodes } from 'http-status-codes';
 import type ClassToPlainSerializer from '../serialization/classToPlainSerializer.js';
 import type ConnectedDeviceRepository from '../repository/connectedDeviceRepository.js';
-import deviceDiscriminator from '../serialization/discriminator/deviceDiscriminator.js';
 import type { DeviceId } from '../device/deviceId.js';
 
 type GetDeviceRequest = Request<{ deviceId: DeviceId }>;
@@ -30,9 +29,6 @@ export default class GetDeviceController implements ControllerInterface
             return;
         }
 
-        res.json(this.serializer.transform(
-            device,
-            deviceDiscriminator.createClassTransformerTypeDiscriminator('type'),
-        ));
+        res.json(this.serializer.transform(device));
     }
 }

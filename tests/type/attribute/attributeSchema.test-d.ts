@@ -12,7 +12,7 @@ import {
     strProperty,
     writeOnlyProperty,
 } from '../../../src/device/attribute/attributeSchema.js';
-import type { DeviceUpdate } from '../../../src/device/device.js';
+import type { DeviceUpdate } from '../../../src/device/logic/deviceLogic.js';
 
 // --- Scalar properties ---
 expectTypeOf<Static<ReturnType<typeof intProperty>>>().toEqualTypeOf<number>();

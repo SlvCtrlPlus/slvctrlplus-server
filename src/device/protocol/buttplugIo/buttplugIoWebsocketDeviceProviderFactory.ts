@@ -1,6 +1,7 @@
 import type DeviceProviderFactory from '../../provider/deviceProviderFactory.js';
 import type Logger from '../../../logging/Logger.js';
-import type ButtplugIoDeviceFactory from './buttplugIoDeviceFactory.js';
+import type DeviceFactory from '../../deviceFactory.js';
+import type KnownDeviceRegistry from '../../knownDeviceRegistry.js';
 import ButtplugIoWebsocketDeviceProvider from './buttplugIoWebsocketDeviceProvider.js';
 import type DeviceManager from '../../deviceManager.js';
 
@@ -14,17 +15,21 @@ export default class ButtplugIoWebsocketDeviceProviderFactory implements DeviceP
 {
     private readonly deviceManager: DeviceManager;
 
-    private readonly deviceFactory: ButtplugIoDeviceFactory;
+    private readonly deviceFactory: DeviceFactory;
+
+    private readonly knownDeviceRegistry: KnownDeviceRegistry;
 
     private readonly logger: Logger;
 
     public constructor(
         deviceManager: DeviceManager,
-        deviceFactory: ButtplugIoDeviceFactory,
+        deviceFactory: DeviceFactory,
+        knownDeviceRegistry: KnownDeviceRegistry,
         logger: Logger,
     ) {
         this.deviceManager = deviceManager;
         this.deviceFactory = deviceFactory;
+        this.knownDeviceRegistry = knownDeviceRegistry;
         this.logger = logger;
     }
 
@@ -33,6 +38,7 @@ export default class ButtplugIoWebsocketDeviceProviderFactory implements DeviceP
         return new ButtplugIoWebsocketDeviceProvider(
             this.deviceManager,
             this.deviceFactory,
+            this.knownDeviceRegistry,
             config.address,
             config.autoScan,
             config.useDeviceNameAsId,

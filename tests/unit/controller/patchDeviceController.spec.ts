@@ -31,7 +31,7 @@ describe('PatchDeviceController', () => {
     });
 
     it('responds 200 with the update result, also when it has errors', async () => {
-        const result = { deviceData: {}, applied: [], errors: [{ path: '/foo', reason: 'invalid' as const, message: 'is not an attribute of the device' }] };
+        const result = { values: {}, applied: [], errors: [{ path: '/foo', reason: 'invalid' as const, message: 'is not an attribute of the device' }] };
         updater.update.mockResolvedValue(result);
 
         await execute({ foo: 1 });
