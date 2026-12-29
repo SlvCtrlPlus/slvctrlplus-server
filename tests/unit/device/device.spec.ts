@@ -14,7 +14,7 @@ import type DeviceReadableTransport from '../../../src/device/transport/deviceRe
 import AttributeValidator from '../../../src/device/attribute/attributeValidator.js';
 import { createValidatorFactory } from '../schemaValidation/createValidatorFactory.js';
 import TestDeviceLogic from './testDeviceLogic.js';
-import { readOnlyProperty } from '../../../src/device/attribute/attributeSchema.js';
+import { listProperty, readOnlyProperty } from '../../../src/device/attribute/attributeSchema.js';
 
 type Handler = Mock<(value: unknown) => Promise<void>>;
 
@@ -221,6 +221,75 @@ describe('Device', () => {
 
             expect(result.applied).toStrictEqual(['/name']);
             expect(result.errors).toStrictEqual([{ path: '/level', reason: 'failed', message: 'no response' }]);
+        });
+
+        describe('checks', () => {
+            const checkedSchema = Type.Object({
+                level: Type.Integer({ minimum: 0, maximum: 10 }),
+                battery: readOnlyProperty(Type.Integer()),
+                mode: listProperty(Type.Integer(), { choices: [{ value: 1, label: 'One' }, { value: 2, label: 'Two' }] }),
+                group: Type.Object({
+                    level: Type.Integer({ maximum: 10 }),
+                    battery: readOnlyProperty(Type.Integer()),
+                }, { additionalProperties: false }),
+            }, { additionalProperties: false });
+            const values = { level: 1, battery: 50, mode: 1, group: { level: 1, battery: 50 } };
+
+            function createCheckedDevice(overrides: Record<string, unknown> = {}): SchemaTestDevice {
+                const device = new SchemaTestDevice(checkedSchema, { ...values, ...overrides });
+
+                for (const key of ['level', 'battery', 'mode', 'group', 'unknown', 'toString']) {
+                    device.handle(key);
+                }
+
+                return device;
+            }
+
+            it.each([
+                { key: 'level', value: 10 },
+                { key: 'mode', value: 2 },
+                // merged onto the stored value
+                { key: 'group', value: { level: 2 } },
+            ])('accepts $key: $value', async ({ key, value }) => {
+                const device = createCheckedDevice();
+
+                const result = await device.updateDeviceData({ [key]: value });
+
+                expect(result.errors).toStrictEqual([]);
+                expect(device.handlers[key]).toHaveBeenCalledExactlyOnceWith(value);
+            });
+
+            it.each([
+                { key: 'level', value: 11, path: '/level', message: 'must be <= 10' },
+                { key: 'level', value: 'high', path: '/level', message: 'must be integer' },
+                { key: 'battery', value: 10, path: '/battery', message: 'must not be written (read-only)' },
+                { key: 'unknown', value: 1, path: '/unknown', message: 'is not an attribute of the device' },
+                // has every object
+                { key: 'toString', value: 1, path: '/toString', message: 'is not an attribute of the device' },
+                // one error, not one per choice
+                { key: 'mode', value: 3, path: '/mode', message: 'must match exactly one schema in oneOf' },
+                { key: 'group', value: { level: 11 }, path: '/group/level', message: 'must be <= 10' },
+                { key: 'group', value: { battery: 10 }, path: '/group/battery', message: 'must not be written (read-only)' },
+                { key: 'group', value: { unknown: 1 }, path: '/group/unknown', message: 'is not an attribute of the device' },
+            ])('rejects $key: $value with the path of the wrong value', async ({ key, value, path, message }) => {
+                const device = createCheckedDevice();
+
+                const result = await device.updateDeviceData({ [key]: value });
+
+                expect(result.errors).toStrictEqual([{ path, reason: 'invalid', message }]);
+                expect(device.handlers[key]).not.toHaveBeenCalled();
+            });
+
+            it.each([
+                { name: 'another attribute', overrides: { level: 50 }, update: { mode: 2 } },
+                { name: 'another value of the object', overrides: { group: { level: 1, battery: 'full' } }, update: { group: { level: 2 } } },
+                { name: 'a missing value of the object', overrides: { group: { level: 1 } }, update: { group: { level: 2 } } },
+            ])('is not blocked by a wrong value the device reported: $name', async ({ overrides, update }) => {
+                const result = await createCheckedDevice(overrides).updateDeviceData(update);
+
+                expect(result.errors).toStrictEqual([]);
+                expect(result.applied).toHaveLength(1);
+            });
         });
 
         describe('nested attributes', () => {

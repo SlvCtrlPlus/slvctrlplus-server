@@ -4,6 +4,8 @@ import type { EventEmitter } from 'events';
 import type { DeviceId } from './deviceId.js';
 import type Logger from '../logging/Logger.js';
 import type AttributeValidator from './attribute/attributeValidator.js';
+import type { AttributeError } from './attribute/attributeError.js';
+import { errorsAffecting, readOnlyErrors } from './attribute/attributeError.js';
 import { SequentialTaskQueue } from '@timesplinter/sequential-task-queue';
 import DeviceClosedError from './deviceClosedError.js';
 import type { AnyDeviceLogic, DeviceAttributes, DeviceInfo, DeviceNotification, DeviceNotifications } from './logic/deviceLogic.js';
@@ -11,6 +13,7 @@ import type DeviceReadableTransport from './transport/deviceReadableTransport.js
 import type { TransportInfo } from './transport/deviceReadableTransport.js';
 import type { DropFirst } from '../types.js';
 import { logError } from '../util/error.js';
+import { deepMerge } from '../util/objects.js';
 import { normalizeError } from '../util/typeUtils.js';
 
 /** An update as sent by a client: the attributes to change, not checked against the schema of the device yet. */
@@ -23,7 +26,7 @@ export const isDeviceUpdate = (value: unknown): value is DeviceUpdate =>
 /** `invalid`: nothing was sent for the attribute. `failed`: the device couldn't apply it. */
 type DeviceUpdateErrorReason = 'invalid' | 'failed';
 
-export type DeviceUpdateError = { path: string, reason: DeviceUpdateErrorReason, message: string };
+type DeviceUpdateError = AttributeError & { reason: DeviceUpdateErrorReason };
 
 export type DeviceUpdateResult = {
     /** The attribute values after the update. */
@@ -98,6 +101,9 @@ export default class Device {
 
     private readonly attributeValidator: AttributeValidator;
 
+    /** About values not matching the schema, so it's logged once and not on every refresh. */
+    private lastWarning = '';
+
     private closePromise?: Promise<void>;
 
     /** Runs updates, refreshes, changes reported by the logic and the close of this device one after the other. */
@@ -123,7 +129,7 @@ export default class Device {
         this.logger = logger.child({ name: `${Device.name}.${registrationInfo.deviceId}` });
         this.state = DeviceState.ready;
         this.transport = transport;
-        this.attributeValidator.warnIfInvalid(this.attributes);
+        this.warnIfReportedInvalid();
         this.listenToLogic();
         this.listenToTransport();
     }
@@ -256,7 +262,7 @@ export default class Device {
             }
 
             apply?.();
-            this.attributeValidator.warnIfInvalid(this.attributes);
+            this.warnIfReportedInvalid();
             this.updateLastRefresh();
         }).catch((e: unknown) => logError(this.logger, 'Could not handle a change of the device', e));
     }
@@ -280,7 +286,7 @@ export default class Device {
             await this.logic.poll?.();
         } finally {
             // also if it failed, as changes made before the failure are kept
-            this.attributeValidator.warnIfInvalid(this.attributes);
+            this.warnIfReportedInvalid();
             this.updateLastRefresh();
         }
     }
@@ -325,7 +331,7 @@ export default class Device {
                 }
 
                 if (!this.isValueFor(handler, key, value)) {
-                    errors.push(...this.attributeValidator.check(this.attributes, key, value));
+                    errors.push(...this.checkUpdate(key, value).map(error => ({ ...error, reason: 'invalid' as const })));
                     continue;
                 }
 
@@ -337,7 +343,7 @@ export default class Device {
                 }
 
                 // also if it failed, as changes made before the failure are kept
-                this.attributeValidator.warnIfInvalid(this.attributes);
+                this.warnIfReportedInvalid();
             }
         } finally {
             // a close started meanwhile keeps its state
@@ -348,13 +354,13 @@ export default class Device {
 
         // no handler, so none of them can be written: only find out why
         for (const [key, value] of pending) {
-            const reasons = this.attributeValidator.check(this.attributes, key, value);
+            const reasons = this.checkUpdate(key, value);
 
             if (reasons.length === 0) {
-                reasons.push({ path: `/${key}`, reason: 'invalid', message: 'can not be written' });
+                reasons.push({ path: `/${key}`, message: 'can not be written' });
             }
 
-            errors.push(...reasons);
+            errors.push(...reasons.map(error => ({ ...error, reason: 'invalid' as const })));
         }
 
         this.updateLastRefresh();
@@ -386,7 +392,31 @@ export default class Device {
      * here. The compiler can't verify that, it relies on this check.
      */
     private isValueFor<T>(handler: (value: T) => Promise<void>, key: string, value: unknown): value is T {
-        return this.attributeValidator.check(this.attributes, key, value).length === 0;
+        return this.checkUpdate(key, value).length === 0;
+    }
+
+    /**
+     * What's wrong with `value`, sent by a client for attribute `key`. It's checked as part of the current values, as nested
+     * values may be sent partially.
+     */
+    private checkUpdate(key: string, value: unknown): AttributeError[] {
+        const { schema, values } = this.attributes;
+        const sent = { [key]: value };
+        const patched = { ...values, [key]: deepMerge(values[key], value) };
+        const notWritable = readOnlyErrors({ schema, values: sent });
+
+        return notWritable.length > 0 ? notWritable : errorsAffecting(sent, this.attributeValidator.check({ schema, values: patched }));
+    }
+
+    /** The values are what the device has, so they're used also if they don't match the schema: only a warning. */
+    private warnIfReportedInvalid(): void {
+        const warning = this.attributeValidator.check(this.attributes).map(({ path, message }) => `${path} ${message}`).join(', ');
+
+        if ('' !== warning && warning !== this.lastWarning) {
+            this.logger.warn(`Device data does not match the schema: ${warning}`);
+        }
+
+        this.lastWarning = warning;
     }
 
     private setError(reason: string): void {
