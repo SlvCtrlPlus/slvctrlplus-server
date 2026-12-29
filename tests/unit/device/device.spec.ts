@@ -11,7 +11,7 @@ import { DeviceId } from '../../../src/device/deviceId.js';
 import Logger from '../../../src/logging/Logger.js';
 import type JsonSchemaValidator from '../../../src/schemaValidation/JsonSchemaValidator.js';
 import type DeviceReadableTransport from '../../../src/device/transport/deviceReadableTransport.js';
-import AttributeValidator from '../../../src/device/attribute/attributeValidator.js';
+import AttributesValidator from '../../../src/device/attribute/attributesValidator.js';
 import { createValidatorFactory } from '../schemaValidation/createValidatorFactory.js';
 import TestDeviceLogic from './testDeviceLogic.js';
 import { listProperty, readOnlyProperty } from '../../../src/device/attribute/attributeSchema.js';
@@ -79,7 +79,7 @@ class SchemaTestDevice extends Device {
         super(
             { deviceId: DeviceId.create('foo'), deviceName: 'Foo', provider: 'dummy', connectedSince: new Date() },
             logic,
-            new AttributeValidator(validatorFactory, log),
+            new AttributesValidator(validatorFactory, log),
             new EventEmitter(),
             logger,
             transport,

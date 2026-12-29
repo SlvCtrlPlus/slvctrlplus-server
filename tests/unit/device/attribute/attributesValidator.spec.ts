@@ -3,15 +3,15 @@ import { mock } from 'vitest-mock-extended';
 import type { MockProxy } from 'vitest-mock-extended';
 import { Type } from '@sinclair/typebox';
 import type { TSchema } from '@sinclair/typebox';
-import AttributeValidator from '../../../../src/device/attribute/attributeValidator.js';
+import AttributesValidator from '../../../../src/device/attribute/attributesValidator.js';
 import { listProperty, readOnlyProperty } from '../../../../src/device/attribute/attributeSchema.js';
 import type JsonSchemaValidator from '../../../../src/schemaValidation/JsonSchemaValidator.js';
 import type Logger from '../../../../src/logging/Logger.js';
 import { createValidatorFactory } from '../../schemaValidation/createValidatorFactory.js';
 
-describe('AttributeValidator', () => {
+describe('AttributesValidator', () => {
     /** `validators` are all schema validators created so far, in order. */
-    function createAttributeValidator(): { validator: AttributeValidator, validators: JsonSchemaValidator<TSchema>[], logger: MockProxy<Logger> } {
+    function createAttributesValidator(): { validator: AttributesValidator, validators: JsonSchemaValidator<TSchema>[], logger: MockProxy<Logger> } {
         const validatorFactory = createValidatorFactory();
         const validators: JsonSchemaValidator<TSchema>[] = [];
         const create = validatorFactory.create.bind(validatorFactory);
@@ -24,7 +24,7 @@ describe('AttributeValidator', () => {
         });
         const logger = mock<Logger>();
 
-        return { validator: new AttributeValidator(validatorFactory, logger), validators, logger };
+        return { validator: new AttributesValidator(validatorFactory, logger), validators, logger };
     }
 
     describe('check', () => {
@@ -37,13 +37,13 @@ describe('AttributeValidator', () => {
         const values = { level: 1, battery: 50, mode: 1, group: { level: 1 } };
 
         it('has no errors if the values match the schema, also read-only ones', () => {
-            expect(createAttributeValidator().validator.check({ schema, values })).toStrictEqual([]);
+            expect(createAttributesValidator().validator.check({ schema, values })).toStrictEqual([]);
         });
 
         it('reports all errors with the path of the wrong value', () => {
             const wrongValues = { level: 11, battery: 'full', mode: 1, group: { level: 11, unknown: 1 }, toString: 1 };
 
-            expect(createAttributeValidator().validator.check({ schema, values: wrongValues })).toStrictEqual(expect.arrayContaining([
+            expect(createAttributesValidator().validator.check({ schema, values: wrongValues })).toStrictEqual(expect.arrayContaining([
                 { path: '/level', message: 'must be <= 10' },
                 { path: '/battery', message: 'must be integer' },
                 { path: '/group/level', message: 'must be <= 10' },
@@ -53,12 +53,12 @@ describe('AttributeValidator', () => {
         });
 
         it('reports a missing value with its path', () => {
-            expect(createAttributeValidator().validator.check({ schema, values: { ...values, group: {} } }))
+            expect(createAttributesValidator().validator.check({ schema, values: { ...values, group: {} } }))
                 .toStrictEqual([{ path: '/group/level', message: "must have required property 'level'" }]);
         });
 
         it('reports a value that is not one of the choices with one error', () => {
-            expect(createAttributeValidator().validator.check({ schema, values: { ...values, mode: 3 } }))
+            expect(createAttributesValidator().validator.check({ schema, values: { ...values, mode: 3 } }))
                 .toStrictEqual([{ path: '/mode', message: 'must match exactly one schema in oneOf' }]);
         });
     });
@@ -69,7 +69,7 @@ describe('AttributeValidator', () => {
         const values = { mode: 1 };
 
         it('checks against the schema passed, and disposes the validator of the previous one', () => {
-            const { validator, validators } = createAttributeValidator();
+            const { validator, validators } = createAttributesValidator();
             validator.check({ schema, values });
 
             expect(validator.check({ schema: otherSchema, values: { mode: 1, pwm: 101 } })).toHaveLength(1);
@@ -79,7 +79,7 @@ describe('AttributeValidator', () => {
         });
 
         it('keeps its validator when the schema is equal by content', () => {
-            const { validator, validators } = createAttributeValidator();
+            const { validator, validators } = createAttributesValidator();
             validator.check({ schema, values });
 
             validator.check({ schema: Type.Object({ mode: Type.Integer() }, { additionalProperties: false }), values });
@@ -88,7 +88,7 @@ describe('AttributeValidator', () => {
         });
 
         it('keeps the previous validator and logs an error if the new schema can not be compiled', () => {
-            const { validator, validators, logger } = createAttributeValidator();
+            const { validator, validators, logger } = createAttributesValidator();
             const brokenSchema = Type.Object({ mode: Type.Integer() }, { unknownKeyword: true });
             validator.check({ schema, values });
 
@@ -98,14 +98,14 @@ describe('AttributeValidator', () => {
         });
 
         it('throws if already the first schema can not be compiled', () => {
-            const { validator } = createAttributeValidator();
+            const { validator } = createAttributesValidator();
 
             expect(() => validator.check({ schema: Type.Object({}, { unknownKeyword: true }), values: {} })).toThrow('unknownKeyword');
         });
     });
 
     it('disposes its schema validator', () => {
-        const { validator, validators } = createAttributeValidator();
+        const { validator, validators } = createAttributesValidator();
         validator.check({ schema: Type.Object({}), values: {} });
 
         validator.dispose();
@@ -116,8 +116,8 @@ describe('AttributeValidator', () => {
     it('does not affect another validator of the same schema when disposed', () => {
         const schema = Type.Object({ level: Type.Integer({ maximum: 10 }) });
         const validatorFactory = createValidatorFactory();
-        const first = new AttributeValidator(validatorFactory, mock<Logger>());
-        const second = new AttributeValidator(validatorFactory, mock<Logger>());
+        const first = new AttributesValidator(validatorFactory, mock<Logger>());
+        const second = new AttributesValidator(validatorFactory, mock<Logger>());
         first.check({ schema, values: { level: 1 } });
         second.check({ schema, values: { level: 1 } });
 

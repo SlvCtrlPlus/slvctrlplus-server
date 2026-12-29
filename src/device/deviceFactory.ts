@@ -5,7 +5,7 @@ import type Logger from '../logging/Logger.js';
 import type KnownDevice from '../settings/knownDevice.js';
 import type DeviceReadableTransport from './transport/deviceReadableTransport.js';
 import type { AnyDeviceLogic } from './logic/deviceLogic.js';
-import AttributeValidator from './attribute/attributeValidator.js';
+import AttributesValidator from './attribute/attributesValidator.js';
 import Device from './device.js';
 
 /** Creates the device hosting a logic. */
@@ -40,9 +40,9 @@ export default class DeviceFactory
                 connectedSince: this.dateFactory.now(),
             },
             logic,
-            new AttributeValidator(
+            new AttributesValidator(
                 this.validatorFactory,
-                this.logger.child({ name: `${AttributeValidator.name}.${knownDevice.id}` }),
+                this.logger.child({ name: `${AttributesValidator.name}.${knownDevice.id}` }),
             ),
             this.eventEmitterFactory.create(),
             this.logger,

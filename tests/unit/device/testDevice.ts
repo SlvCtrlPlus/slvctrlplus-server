@@ -4,7 +4,7 @@ import { Type } from '@sinclair/typebox';
 import Device from "../../../src/device/device.js";
 import { DeviceId } from '../../../src/device/deviceId.js';
 import Logger from '../../../src/logging/Logger.js';
-import AttributeValidator from '../../../src/device/attribute/attributeValidator.js';
+import AttributesValidator from '../../../src/device/attribute/attributesValidator.js';
 import { createValidatorFactory } from '../schemaValidation/createValidatorFactory.js';
 import TestDeviceLogic from './testDeviceLogic.js';
 
@@ -22,7 +22,7 @@ export default class TestDevice extends Device
         super(
             { deviceId, deviceName, provider: 'dummy', connectedSince },
             new TestDeviceLogic(Type.Object({}), {}),
-            new AttributeValidator(createValidatorFactory(), logger),
+            new AttributesValidator(createValidatorFactory(), logger),
             eventEmitter,
             logger,
         );

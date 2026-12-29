@@ -9,7 +9,7 @@ import { DeviceId } from '../../../../../src/device/deviceId.js';
 import Logger from '../../../../../src/logging/Logger.js';
 import EventEmitter from 'events';
 import type JsonSchemaValidatorFactory from '../../../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
-import AttributeValidator from '../../../../../src/device/attribute/attributeValidator.js';
+import AttributesValidator from '../../../../../src/device/attribute/attributesValidator.js';
 import { createValidatorFactory } from '../../../schemaValidation/createValidatorFactory.js';
 
 describe('EStim2bDeviceLogic', () => {
@@ -57,7 +57,7 @@ describe('EStim2bDeviceLogic', () => {
                 connectedSince: new Date(),
             },
             logic,
-            new AttributeValidator(validatorFactory, logger),
+            new AttributesValidator(validatorFactory, logger),
             new EventEmitter(),
             logger,
         );

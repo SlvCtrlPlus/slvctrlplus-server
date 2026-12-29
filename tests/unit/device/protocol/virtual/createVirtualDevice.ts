@@ -4,7 +4,7 @@ import { DeviceId } from '../../../../../src/device/deviceId.js';
 import Device from '../../../../../src/device/device.js';
 import type { AnyDeviceLogic } from '../../../../../src/device/logic/deviceLogic.js';
 import type Logger from '../../../../../src/logging/Logger.js';
-import AttributeValidator from '../../../../../src/device/attribute/attributeValidator.js';
+import AttributesValidator from '../../../../../src/device/attribute/attributesValidator.js';
 import { createValidatorFactory } from '../../../schemaValidation/createValidatorFactory.js';
 
 export function createLogger(): Logger {
@@ -19,7 +19,7 @@ export function createVirtualDevice(logic: AnyDeviceLogic, logger = createLogger
     return new Device(
         { deviceId: DeviceId.create('device-id'), deviceName: 'device name', provider: 'virtual', connectedSince: new Date() },
         logic,
-        new AttributeValidator(createValidatorFactory(), logger),
+        new AttributesValidator(createValidatorFactory(), logger),
         new EventEmitter(),
         logger,
     );

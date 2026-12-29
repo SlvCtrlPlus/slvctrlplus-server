@@ -13,7 +13,7 @@ import type Logger from '../../../src/logging/Logger.js';
 import ClassToPlainSerializer from '../../../src/serialization/classToPlainSerializer.js';
 import { readOnlyProperty } from '../../../src/device/attribute/attributeSchema.js';
 import type DeviceReadableTransport from '../../../src/device/transport/deviceReadableTransport.js';
-import AttributeValidator from '../../../src/device/attribute/attributeValidator.js';
+import AttributesValidator from '../../../src/device/attribute/attributesValidator.js';
 import { createValidatorFactory } from '../schemaValidation/createValidatorFactory.js';
 
 const normalSchema = Type.Object({
@@ -149,7 +149,7 @@ function createDevice(logic: TestLogic, transport?: TestTransport): Device {
     return new Device(
         { deviceId: DeviceId.create('foo'), deviceName: 'Foo', provider: 'dummy', connectedSince: new Date() },
         logic,
-        new AttributeValidator(createValidatorFactory(), logger),
+        new AttributesValidator(createValidatorFactory(), logger),
         new EventEmitter(),
         logger,
         transport,
@@ -195,7 +195,7 @@ describe('Device and its logic', () => {
         const device = new Device(
             { deviceId: DeviceId.create('quiet'), deviceName: 'Quiet', provider: 'dummy', connectedSince: new Date() },
             logic,
-            new AttributeValidator(createValidatorFactory(), logger),
+            new AttributesValidator(createValidatorFactory(), logger),
             new EventEmitter(),
             logger,
         );

@@ -11,7 +11,7 @@ import { logError } from '../../util/error.js';
  * Checks the attribute values of one device against their schema. Only reports what's wrong, what to do about it is up to the
  * device. Doesn't store the attributes, they're passed with each call.
  */
-export default class AttributeValidator
+export default class AttributesValidator
 {
     private readonly validatorFactory: JsonSchemaValidatorFactory;
 

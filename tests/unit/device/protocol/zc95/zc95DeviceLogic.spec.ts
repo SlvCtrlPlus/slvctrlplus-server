@@ -18,7 +18,7 @@ import { DeviceId } from '../../../../../src/device/deviceId.js';
 import Logger from '../../../../../src/logging/Logger.js';
 import assert from 'assert';
 import type { Zc95AttributeValues, Zc95PowerChannels, Zc95StartedWithPowerAttributeValues } from '../../../../../src/device/protocol/zc95/zc95AttributesSchema.js';
-import AttributeValidator from '../../../../../src/device/attribute/attributeValidator.js';
+import AttributesValidator from '../../../../../src/device/attribute/attributesValidator.js';
 import { createValidatorFactory } from '../../../schemaValidation/createValidatorFactory.js';
 
 describe('Zc95DeviceLogic', () => {
@@ -103,7 +103,7 @@ describe('Zc95DeviceLogic', () => {
         return new Device(
             { deviceId: DeviceId.create('device-id'), deviceName: 'Test Device', provider: 'zc95', connectedSince: new Date() },
             logic,
-            new AttributeValidator(createValidatorFactory(), mockLogger),
+            new AttributesValidator(createValidatorFactory(), mockLogger),
             new EventEmitter(),
             mockLogger,
         );

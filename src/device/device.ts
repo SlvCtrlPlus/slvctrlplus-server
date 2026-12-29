@@ -3,7 +3,7 @@ import DeviceState from './deviceState.js';
 import type { EventEmitter } from 'events';
 import type { DeviceId } from './deviceId.js';
 import type Logger from '../logging/Logger.js';
-import type AttributeValidator from './attribute/attributeValidator.js';
+import type AttributesValidator from './attribute/attributesValidator.js';
 import type { AttributeError } from './attribute/attributeError.js';
 import { errorsAffecting, pointerTo, readOnlyErrors } from './attribute/attributeError.js';
 import { SequentialTaskQueue } from '@timesplinter/sequential-task-queue';
@@ -99,7 +99,7 @@ export default class Device {
     /** The connection to the device, if it has one. Closed after the logic; the device closes when it closes. */
     private readonly transport: DeviceReadableTransport | undefined;
 
-    private readonly attributeValidator: AttributeValidator;
+    private readonly attributesValidator: AttributesValidator;
 
     /** About values not matching the schema, so it's logged once and not on every refresh. */
     private lastWarning = '';
@@ -114,7 +114,7 @@ export default class Device {
     public constructor(
         registrationInfo: DeviceRegistrationInfo,
         logic: AnyDeviceLogic,
-        attributeValidator: AttributeValidator,
+        attributesValidator: AttributesValidator,
         eventEmitter: EventEmitter,
         logger: Logger,
         transport?: DeviceReadableTransport,
@@ -124,7 +124,7 @@ export default class Device {
         this.provider = registrationInfo.provider;
         this.connectedSince = registrationInfo.connectedSince;
         this.logic = logic;
-        this.attributeValidator = attributeValidator;
+        this.attributesValidator = attributesValidator;
         this.eventEmitter = eventEmitter;
         this.logger = logger.child({ name: `${Device.name}.${registrationInfo.deviceId}` });
         this.state = DeviceState.ready;
@@ -381,7 +381,7 @@ export default class Device {
                 await this.transport?.close();
             }
         } finally {
-            this.attributeValidator.dispose();
+            this.attributesValidator.dispose();
             this.state = DeviceState.closed;
             this.emit(DeviceEvent.deviceDisconnected);
         }
@@ -405,12 +405,12 @@ export default class Device {
         const patched = { ...values, [key]: deepMerge(values[key], value) };
         const notWritable = readOnlyErrors({ schema, values: sent });
 
-        return notWritable.length > 0 ? notWritable : errorsAffecting(sent, this.attributeValidator.check({ schema, values: patched }));
+        return notWritable.length > 0 ? notWritable : errorsAffecting(sent, this.attributesValidator.check({ schema, values: patched }));
     }
 
     /** The values are what the device has, so they're used also if they don't match the schema: only a warning. */
     private warnIfReportedInvalid(): void {
-        const warning = this.attributeValidator.check(this.attributes).map(({ path, message }) => `${path} ${message}`).join(', ');
+        const warning = this.attributesValidator.check(this.attributes).map(({ path, message }) => `${path} ${message}`).join(', ');
 
         if ('' !== warning && warning !== this.lastWarning) {
             this.logger.warn(`Device data does not match the schema: ${warning}`);

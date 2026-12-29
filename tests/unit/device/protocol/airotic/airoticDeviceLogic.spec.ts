@@ -11,7 +11,7 @@ import BleUartDeviceTransport from '../../../../../src/device/transport/bleDevic
 import { DeviceEvent } from '../../../../../src/device/device.js';
 import DeviceState from '../../../../../src/device/deviceState.js';
 import { RGB_COLOR_PATTERN } from '../../../../../src/device/protocol/airotic/airoticAttributesSchema.js';
-import AttributeValidator from '../../../../../src/device/attribute/attributeValidator.js';
+import AttributesValidator from '../../../../../src/device/attribute/attributesValidator.js';
 import { createValidatorFactory } from '../../../schemaValidation/createValidatorFactory.js';
 
 vi.mock('../../../../../src/util/async.js', async (importOriginal) => {
@@ -49,7 +49,7 @@ describe('AiroticDeviceLogic', () => {
                 connectedSince: new Date(),
             },
             logic,
-            new AttributeValidator(createValidatorFactory(), mockLogger),
+            new AttributesValidator(createValidatorFactory(), mockLogger),
             new EventEmitter(),
             mockLogger,
             mockTransport,
