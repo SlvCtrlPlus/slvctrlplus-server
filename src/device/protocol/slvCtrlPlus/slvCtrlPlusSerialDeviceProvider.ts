@@ -53,11 +53,7 @@ export default class SlvCtrlPlusSerialDeviceProvider extends SerialDeviceProvide
         const syncPort = new SynchronousSerialPort(deviceDetectionInfo.portInfo, parser, port, this.logger);
         const transport = this.deviceTransportFactory.create(syncPort, undefined, Buffer.from(SlvCtrlProtocol.EOF));
 
-        const logic = new SlvCtrlPlusDeviceLogic(transport, this.logger);
-
-        if (!await logic.probe()) {
-            throw new Error('Not a SlvCtrl+ device');
-        }
+        const logic = await SlvCtrlPlusDeviceLogic.create(transport, this.logger);
 
         const { deviceModel } = logic.info;
         const provider = SlvCtrlPlusSerialDeviceProvider.providerName;

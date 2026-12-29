@@ -25,10 +25,6 @@ export default class TestDeviceLogic implements AnyDeviceLogic {
         this.attributes = { schema, values };
     }
 
-    public async probe(): Promise<boolean> {
-        return Promise.resolve(true);
-    }
-
     public getAttributes(): DeviceAttributes {
         return this.attributes;
     }

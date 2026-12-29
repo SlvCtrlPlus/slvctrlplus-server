@@ -36,8 +36,7 @@ describe('SlvCtrlPlusDeviceLogic', () => {
     async function createDevice(attributes: string, answers: Answers): Promise<{ device: Device, transport: MockProxy<DeviceBidirectionalTransport> }> {
         Object.assign(answers, { clear: 'clear', introduce: INTRODUCTION, attributes: `attributes;${attributes};status:ok` });
         const transport = createTransport(answers);
-        const logic = new SlvCtrlPlusDeviceLogic(transport, createLogger());
-        await logic.probe();
+        const logic = await SlvCtrlPlusDeviceLogic.create(transport, createLogger());
         transport.sendAndAwaitReceive.mockClear();
 
         const device = new Device(
@@ -51,28 +50,24 @@ describe('SlvCtrlPlusDeviceLogic', () => {
         return { device, transport };
     }
 
-    describe('probe', () => {
+    describe('create', () => {
         it('reads model, versions and attributes from the device', async () => {
-            const logic = new SlvCtrlPlusDeviceLogic(createTransport({
+            const logic = await SlvCtrlPlusDeviceLogic.create(createTransport({
                 clear: 'clear',
                 introduce: INTRODUCTION,
                 attributes: 'attributes;level:rw[int(0..99)];status:ok',
             }), createLogger());
-
-            await expect(logic.probe()).resolves.toBe(true);
 
             expect(logic.info).toStrictEqual({ deviceModel: 'et312', fwVersion: 10000, protocolVersion: 10001 });
             expect(logic.getAttributes().schema.properties).toHaveProperty('level.maximum', 99);
         });
 
         it('speaks the legacy protocol with a device introducing itself in its format', async () => {
-            const logic = new SlvCtrlPlusDeviceLogic(createTransport({
+            const logic = await SlvCtrlPlusDeviceLogic.create(createTransport({
                 clear: 'clear',
                 introduce: 'introduce;et312,10000,10000',
                 attributes: 'attributes;level:rw[0-99]',
             }), createLogger());
-
-            await logic.probe();
 
             expect(logic.info).toStrictEqual({ deviceModel: 'et312', fwVersion: 10000, protocolVersion: 10000 });
             expect(logic.getAttributes().schema.properties).toHaveProperty('level.maximum', 99);
@@ -82,20 +77,20 @@ describe('SlvCtrlPlusDeviceLogic', () => {
             const transport = createTransport({ clear: 'clear', introduce: INTRODUCTION, attributes: 'attributes;;status:ok' });
             transport.sendAndAwaitReceive.mockRejectedValueOnce(new Error('timed out'));
 
-            await expect(new SlvCtrlPlusDeviceLogic(transport, createLogger()).probe()).resolves.toBe(true);
+            await expect(SlvCtrlPlusDeviceLogic.create(transport, createLogger())).resolves.toBeInstanceOf(SlvCtrlPlusDeviceLogic);
         });
 
         it('fails after 4 handshakes without an answer', async () => {
             const transport = createTransport({ clear: new Error('timed out') });
 
-            await expect(new SlvCtrlPlusDeviceLogic(transport, createLogger()).probe()).rejects.toThrow('timed out');
+            await expect(SlvCtrlPlusDeviceLogic.create(transport, createLogger())).rejects.toThrow('timed out');
             expect(transport.sendAndAwaitReceive).toHaveBeenCalledTimes(4);
         });
 
         it('fails when the introduction misses a field', async () => {
             const transport = createTransport({ clear: 'clear', introduce: 'introduce;type:et312;status:ok' });
 
-            await expect(new SlvCtrlPlusDeviceLogic(transport, createLogger()).probe()).rejects.toThrow('Missing required device info fields');
+            await expect(SlvCtrlPlusDeviceLogic.create(transport, createLogger())).rejects.toThrow('Missing required device info fields');
         });
     });
 
@@ -145,6 +140,20 @@ describe('SlvCtrlPlusDeviceLogic', () => {
         const result = await device.updateDeviceData({ bool: true });
 
         expect(result.errors).toStrictEqual([{ path: '/bool', reason: 'failed', message: "Command 'set' failed. Result: error, Reason: busy" }]);
+    });
+
+    it('has no values until the first refresh', async () => {
+        const { device } = await createDevice('level:rw[int(0..99)]', {});
+
+        expect(device.getDeviceData()).toStrictEqual({});
+    });
+
+    it('ignores values of unknown and write-only attributes on refresh', async () => {
+        const { device } = await createDevice('level:rw[int(0..99)],fire:wo[bool]', { status: 'status;level:5,fire:1,unknown:3,toString:4;status:ok' });
+
+        await device.refresh();
+
+        expect(device.getDeviceData()).toStrictEqual({ level: 5 });
     });
 
     it('updates attribute values on refresh', async () => {

@@ -7,7 +7,7 @@ import type { ManagedTransport } from './device.js';
 import type { AnyDeviceLogic } from './logic/deviceLogic.js';
 import Device from './device.js';
 
-/** Creates the device hosting a logic that has been probed already. */
+/** Creates the device hosting a logic. */
 export default class DeviceFactory
 {
     private readonly dateFactory: DateFactory;

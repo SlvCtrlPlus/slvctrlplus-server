@@ -1,11 +1,9 @@
 import { Type } from '@sinclair/typebox';
-import type { TProperties, TSchema } from '@sinclair/typebox';
-import type { DeviceAttributeValues } from '../../logic/deviceLogic.js';
-import { rangeProperty, listProperty, intProperty, floatProperty, boolProperty, strProperty, readOnlyProperty, writeOnlyProperty } from '../../attribute/attributeSchema.js';
+import type { TObject, TProperties, TSchema } from '@sinclair/typebox';
+import { rangeProperty, listProperty, intProperty, floatProperty, boolProperty, strProperty } from '../../attribute/attributeSchema.js';
 import type {
     KeyValuePairs, Result,
     SlvCtrlProtocolMessage,
-    SlvCtrlPlusDeviceParseResult,
 } from './slvCtrlProtocol.js';
 import SlvCtrlProtocol from './slvCtrlProtocol.js';
 import type { DecodeResult, InferMessage, InferResponse } from '../deviceProtocol.js';
@@ -63,31 +61,25 @@ export default class SlvCtrlProtocolLegacy extends SlvCtrlProtocol
         };
     }
 
-    public override getAttributes(responseData: KeyValuePairs): SlvCtrlPlusDeviceParseResult {
+    public override parseAttributesSchema(responseData: KeyValuePairs): TObject {
         const properties: TProperties = {};
-        const values: DeviceAttributeValues = {};
 
         // attributes;connected:ro[bool],adc:rw[bool],mode:rw[118-140],levelA:rw[0-99],levelB:rw[0-99]
         for (const [attrName, attrDef] of Object.entries(responseData)) {
-            const parsed = SlvCtrlProtocolLegacy.parseAttributeDefinition(attrName, attrDef);
+            const property = SlvCtrlProtocolLegacy.parseAttributeDefinition(attrName, attrDef);
 
-            if (undefined === parsed) {
+            if (undefined === property) {
                 continue;
             }
 
             // Optional: values are unknown until the device reports them
-            properties[attrName] = Type.Optional(parsed.property);
-
-            // Write-only attributes are not part of the values
-            if (true !== parsed.property.writeOnly) {
-                values[attrName] = parsed.initialValue;
-            }
+            properties[attrName] = Type.Optional(property);
         }
 
-        return { schema: Type.Object(properties, { additionalProperties: false }), values };
+        return Type.Object(properties, { additionalProperties: false });
     }
 
-    private static parseAttributeDefinition(name: string, definition: string): { property: TSchema, initialValue: unknown } | undefined {
+    private static parseAttributeDefinition(name: string, definition: string): TSchema | undefined {
         const re = /^(ro|rw|wo)\[(.+?)\]$/;
         const reResult = re.exec(definition);
 
@@ -96,70 +88,50 @@ export default class SlvCtrlProtocolLegacy extends SlvCtrlProtocol
         }
 
         const [, modifier, value] = reResult;
-        const parsed = SlvCtrlProtocolLegacy.parseAttributeType(name, value);
 
-        return { ...parsed, property: SlvCtrlProtocolLegacy.applyModifier(modifier, parsed.property) };
+        return SlvCtrlProtocol.applyModifier(modifier, SlvCtrlProtocolLegacy.parseAttributeType(name, value));
     }
 
-    private static parseAttributeType(name: string, value: string): { property: TSchema, initialValue: unknown } {
+    private static parseAttributeType(name: string, value: string): TSchema {
         const reRange = /^(\d+)-(\d+)$/;
 
         let result: RegExpExecArray | null;
 
         if ('bool' === value) {
-            return { property: boolProperty({ label: name }), initialValue: undefined };
+            return boolProperty({ label: name });
         }
 
         if ('int' === value) {
-            return { property: intProperty({ label: name }), initialValue: undefined };
+            return intProperty({ label: name });
         }
 
         if ('float' === value) {
-            return { property: floatProperty({ label: name }), initialValue: undefined };
+            return floatProperty({ label: name });
         }
 
         if ('str' === value) {
-            return { property: strProperty({ label: name }), initialValue: undefined };
+            return strProperty({ label: name });
         }
 
         if (null !== (result = reRange.exec(value)) && hasExactLength(result, SlvCtrlProtocol.rangeSegmentCount)) {
             const [, min, max] = result;
 
-            return {
-                property: rangeProperty(intProperty({
-                    label: name,
-                }), {
-                    min: parseInt(min, 10),
-                    max: parseInt(max, 10),
-                    incrementStep: 1,
-                }),
-                initialValue: undefined,
-            };
+            return rangeProperty(intProperty({
+                label: name,
+            }), {
+                min: parseInt(min, 10),
+                max: parseInt(max, 10),
+                incrementStep: 1,
+            });
         }
 
         // Legacy protocol: remaining patterns are pipe-separated string lists
         const resultList = value.split('|');
 
         // also a single value is a list (with one choice), as on the device
-        return {
-            property: listProperty(strProperty({ label: name }), {
-                choices: resultList.map(v => ({ value: v, label: v })),
-            }),
-            initialValue: undefined,
-        };
-    }
-
-    private static applyModifier(modifier: string, property: TSchema): TSchema {
-        switch (modifier) {
-            case 'ro':
-                return readOnlyProperty(property);
-            case 'wo':
-                return writeOnlyProperty(property);
-            case 'rw':
-                return property;
-            default:
-                throw new Error(`Unknown attribute type: ${modifier}`);
-        }
+        return listProperty(strProperty({ label: name }), {
+            choices: resultList.map(v => ({ value: v, label: v })),
+        });
     }
 
     private static parseResult(rawResult: string): Result

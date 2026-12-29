@@ -58,23 +58,27 @@ describe('GenericVirtualDeviceFactory', () => {
         await expect(factory.create(knownDevice('other'), 'virtual')).rejects.toThrow("Unknown virtual device type 'other'");
     });
 
-    it('closes the logic and rejects if probing it fails', async () => {
+    it('rejects if the logic can not be created', async () => {
+        const { factory } = createFactory();
+        factory.addLogic('failing', testConfigSchema, async () => Promise.reject(new Error('not started')));
+
+        await expect(factory.create(knownDevice('failing'), 'virtual')).rejects.toThrow('not started');
+    });
+
+    it('closes the logic and rejects if the device can not be created', async () => {
         const logic = new DisplayVirtualDeviceLogic();
-        vi.spyOn(logic, 'probe').mockRejectedValue(new Error('not started'));
+        vi.spyOn(logic, 'getAttributes').mockImplementation(() => { throw new Error('broken'); });
         const close = vi.spyOn(logic, 'close');
         const { factory } = createFactory(logic);
 
-        await expect(factory.create(knownDevice(), 'virtual')).rejects.toThrow('not started');
+        await expect(factory.create(knownDevice(), 'virtual')).rejects.toThrow('broken');
         expect(close).toHaveBeenCalledOnce();
     });
 
-    it('closes the logic and rejects if the device does not answer the probe', async () => {
-        const logic = new DisplayVirtualDeviceLogic();
-        vi.spyOn(logic, 'probe').mockResolvedValue(false);
-        const close = vi.spyOn(logic, 'close');
-        const { factory } = createFactory(logic);
+    it('rejects a second logic for the same type', () => {
+        const { factory } = createFactory();
 
-        await expect(factory.create(knownDevice(), 'virtual')).rejects.toThrow("Virtual device 'device name' could not be started");
-        expect(close).toHaveBeenCalledOnce();
+        expect(() => factory.addLogic('test', testConfigSchema, () => new DisplayVirtualDeviceLogic()))
+            .toThrow("There is already a logic for virtual devices of type 'test'");
     });
 });

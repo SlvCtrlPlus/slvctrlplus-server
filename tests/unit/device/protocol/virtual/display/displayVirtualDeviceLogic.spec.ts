@@ -4,7 +4,7 @@ import { createVirtualDevice } from '../createVirtualDevice.js';
 
 describe('DisplayVirtualDeviceLogic', () => {
     it('returns content that has been set', async () => {
-        const device = await createVirtualDevice(new DisplayVirtualDeviceLogic());
+        const device = createVirtualDevice(new DisplayVirtualDeviceLogic());
 
         const result = await device.updateDeviceData({ content: 'hello world' });
 
@@ -13,7 +13,7 @@ describe('DisplayVirtualDeviceLogic', () => {
     });
 
     it('is not polled', async () => {
-        const device = await createVirtualDevice(new DisplayVirtualDeviceLogic());
+        const device = createVirtualDevice(new DisplayVirtualDeviceLogic());
 
         expect(device.getRefreshInterval).toBeUndefined();
     });

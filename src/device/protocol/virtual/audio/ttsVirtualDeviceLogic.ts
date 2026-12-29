@@ -44,10 +44,6 @@ export default class TtsVirtualDeviceLogic implements DeviceLogic<TtsAttributesS
         this.logger = logger;
     }
 
-    public async probe(): Promise<boolean> {
-        return Promise.resolve(true);
-    }
-
     public getAttributes(): DeviceAttributes<TtsAttributesSchema> {
         return {
             schema: this.schema,

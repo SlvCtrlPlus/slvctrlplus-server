@@ -35,8 +35,10 @@ describe('AiroticDeviceLogic', () => {
     /** Advertises the rest color `0,0,255` and the breath-in color `255,0,126`. */
     const manufacturerData = Buffer.from([0, 0, 0, 170, 255, 234, 255]);
 
-    function createDevice(): Device {
-        logic = new AiroticDeviceLogic(mockHandler, mockTransport, manufacturerData, new EventEmitter(), mockLogger);
+    /** The handshake made for creating the logic is cleared. */
+    async function createDevice(): Promise<Device> {
+        logic = await AiroticDeviceLogic.create(mockHandler, mockTransport, manufacturerData, new EventEmitter(), mockLogger);
+        mockHandler.send.mockClear();
 
         return new Device(
             {
@@ -69,9 +71,17 @@ describe('AiroticDeviceLogic', () => {
         vi.restoreAllMocks();
     });
 
+    describe('create', () => {
+        it('fails when the bottle does not answer the handshake', async () => {
+            mockHandler.send.mockRejectedValueOnce(new Error('timed out'));
+
+            await expect(createDevice()).rejects.toThrow('timed out');
+        });
+    });
+
     describe('updateDeviceData restColor', () => {
         it('sends selectRestColor message followed by setColor message', async () => {
-            const device = createDevice();
+            const device = await createDevice();
 
             await device.updateDeviceData({ restColor: '255,0,128' });
 
@@ -81,7 +91,7 @@ describe('AiroticDeviceLogic', () => {
         });
 
         it('persists the value in device data', async () => {
-            const device = createDevice();
+            const device = await createDevice();
 
             await device.updateDeviceData({ restColor: '10,20,30' });
 
@@ -91,7 +101,7 @@ describe('AiroticDeviceLogic', () => {
 
     describe('updateDeviceData breathInColor', () => {
         it('sends selectBreathInColor message followed by setColor message', async () => {
-            const device = createDevice();
+            const device = await createDevice();
 
             await device.updateDeviceData({ breathInColor: '0,100,200' });
 
@@ -101,7 +111,7 @@ describe('AiroticDeviceLogic', () => {
         });
 
         it('persists the value in device data', async () => {
-            const device = createDevice();
+            const device = await createDevice();
 
             await device.updateDeviceData({ breathInColor: '5,10,15' });
 
@@ -111,7 +121,7 @@ describe('AiroticDeviceLogic', () => {
 
     describe('updateDeviceData resetColors', () => {
         it('sends resetColors message when value is true', async () => {
-            const device = createDevice();
+            const device = await createDevice();
 
             await device.updateDeviceData({ resetColors: true });
 
@@ -119,7 +129,7 @@ describe('AiroticDeviceLogic', () => {
         });
 
         it('does not send any message when value is false', async () => {
-            const device = createDevice();
+            const device = await createDevice();
 
             await device.updateDeviceData({ resetColors: false });
 
@@ -129,7 +139,7 @@ describe('AiroticDeviceLogic', () => {
 
     describe('updateDeviceData reboot', () => {
         it('sends reboot message and closes device when value is true', async () => {
-            const device = createDevice();
+            const device = await createDevice();
             const closeSpy = vi.spyOn(device, 'close');
 
             await device.updateDeviceData({ reboot: true });
@@ -139,7 +149,7 @@ describe('AiroticDeviceLogic', () => {
         });
 
         it('closes the device after the reboot update is done', async () => {
-            const device = createDevice();
+            const device = await createDevice();
             const events: string[] = [];
             device.on(DeviceEvent.deviceRefreshed, () => events.push('refreshed'));
             device.on(DeviceEvent.deviceDisconnected, () => events.push('disconnected'));
@@ -153,7 +163,7 @@ describe('AiroticDeviceLogic', () => {
         });
 
         it('does not send any message when value is false', async () => {
-            const device = createDevice();
+            const device = await createDevice();
 
             await device.updateDeviceData({ reboot: false });
 
@@ -161,7 +171,7 @@ describe('AiroticDeviceLogic', () => {
         });
 
         it('does not close the device when value is false', async () => {
-            const device = createDevice();
+            const device = await createDevice();
 
             await device.updateDeviceData({ reboot: false });
 
@@ -172,7 +182,7 @@ describe('AiroticDeviceLogic', () => {
 
     describe('color parsing', () => {
         it('reports an error when color has wrong number of components', async () => {
-            const device = createDevice();
+            const device = await createDevice();
 
             const result = await device.updateDeviceData({ restColor: '255,0' });
 
@@ -182,7 +192,7 @@ describe('AiroticDeviceLogic', () => {
         });
 
         it('reports an error when color has too many components', async () => {
-            const device = createDevice();
+            const device = await createDevice();
 
             const result = await device.updateDeviceData({ restColor: '255,0,0,0' });
 
@@ -192,7 +202,7 @@ describe('AiroticDeviceLogic', () => {
         });
 
         it('reports an error when color channel value is above 255', async () => {
-            const device = createDevice();
+            const device = await createDevice();
 
             const result = await device.updateDeviceData({ restColor: '255,0,300' });
 
@@ -202,7 +212,7 @@ describe('AiroticDeviceLogic', () => {
         });
 
         it('reports an error when color channel value is negative', async () => {
-            const device = createDevice();
+            const device = await createDevice();
 
             const result = await device.updateDeviceData({ restColor: '255,-1,0' });
 
@@ -212,7 +222,7 @@ describe('AiroticDeviceLogic', () => {
         });
 
         it('reports an error when color channel value is not a number', async () => {
-            const device = createDevice();
+            const device = await createDevice();
 
             const result = await device.updateDeviceData({ restColor: '255,abc,0' });
 
@@ -222,7 +232,7 @@ describe('AiroticDeviceLogic', () => {
         });
 
         it('correctly parses boundary values 0 and 255', async () => {
-            const device = createDevice();
+            const device = await createDevice();
 
             await device.updateDeviceData({ breathInColor: '0,255,0' });
 
@@ -232,8 +242,8 @@ describe('AiroticDeviceLogic', () => {
     });
 
     describe('constructor / transport wiring', () => {
-        it('registers an onReceive callback on the transport', () => {
-            createDevice();
+        it('registers an onReceive callback on the transport', async () => {
+            await createDevice();
 
             expect(mockTransport.onReceive).toHaveBeenCalledExactlyOnceWith(expect.any(Function));
         });
@@ -243,9 +253,9 @@ describe('AiroticDeviceLogic', () => {
         let onReceiveCb: ((data: Buffer) => void) | undefined;
         let device: Device;
 
-        beforeEach(() => {
+        beforeEach(async () => {
             mockTransport.onReceive.mockImplementation((cb) => { onReceiveCb = cb; });
-            device = createDevice();
+            device = await createDevice();
         });
 
         it('emits deviceNotification with colorType breathInColor on *B', () => {
@@ -309,9 +319,9 @@ describe('AiroticDeviceLogic', () => {
             }
         };
 
-        beforeEach(() => {
+        beforeEach(async () => {
             mockTransport.onReceive.mockImplementation((cb) => { onReceiveCb = cb; });
-            device = createDevice();
+            device = await createDevice();
         });
 
         it('leaves no breath timeout behind when a breath arrives while closing', async () => {
@@ -469,7 +479,7 @@ describe('AiroticDeviceLogic', () => {
         it('clears the breath timeout handle when one is active', async () => {
             let onReceiveCb: ((data: Buffer) => void) | undefined;
             mockTransport.onReceive.mockImplementation((cb) => { onReceiveCb = cb; });
-            const device = createDevice();
+            const device = await createDevice();
 
             // Start the timeout by recording a breath
             onReceiveCb!(Buffer.from('*B', 'utf-8'));
@@ -481,7 +491,7 @@ describe('AiroticDeviceLogic', () => {
         });
 
         it('does not throw when breathTimeoutHandle is null on close', async () => {
-            const device = createDevice();
+            const device = await createDevice();
 
             // No breaths recorded — handle stays null
             expect(logic['breathTimeoutHandle']).toBeNull();
@@ -490,7 +500,7 @@ describe('AiroticDeviceLogic', () => {
         });
 
         it('calls transport.close() when device closes', async () => {
-            const device = createDevice();
+            const device = await createDevice();
 
             await device.close();
 
@@ -502,7 +512,7 @@ describe('AiroticDeviceLogic', () => {
     describe('updateDeviceData reboot - close timing', () => {
         it('calls sleep(100) between sending the reboot message and closing', async () => {
             const { sleep } = await import('../../../../../src/util/async.js');
-            const device = createDevice();
+            const device = await createDevice();
 
             await device.updateDeviceData({ reboot: true });
 

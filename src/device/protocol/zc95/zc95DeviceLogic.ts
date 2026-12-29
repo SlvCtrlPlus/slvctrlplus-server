@@ -1,9 +1,9 @@
 import type { DeviceLogic, DeviceLogicEventEmitter, DeviceAttributes, UpdateHandlers } from '../../logic/deviceLogic.js';
-import type { PowerStatusMsgResponse } from './zc95MessageFactory.js';
+import type { PatternsMsgResponse, PowerStatusMsgResponse } from './zc95MessageFactory.js';
 import type Zc95MessageFactory from './zc95MessageFactory.js';
 import type { MsgResponse } from './zc95Protocol.js';
 import type Zc95Protocol from './zc95Protocol.js';
-import type DeviceTransport from '../../transport/deviceBidirectionalTransport.js';
+import type DeviceReadableTransport from '../../transport/deviceReadableTransport.js';
 import type MessageResponseHandler from '../messageResponseHandler.js';
 import type Logger from '../../../logging/Logger.js';
 import { zc95ActivePatternSchema, zc95AttributesSchema, zc95AttributesSchemaWithPowerLimits } from './zc95AttributesSchema.js';
@@ -24,6 +24,12 @@ type PowerChannelsUpdate = Parameters<Zc95UpdateHandlers['powerChannels']>[0];
 
 type PatternAttributesUpdate = Parameters<Zc95UpdateHandlers['patternAttributes']>[0];
 
+type Zc95DeviceInfo = {
+    fwVersion: string;
+    /** Only reported by devices with fw >=2.0. */
+    serialNumber?: string;
+};
+
 export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema>
 {
     private static readonly PATTERN_LIST_RESPONSE_TIMEOUT_MS = 2000;
@@ -31,6 +37,8 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
     private static readonly powerChannelKeys: readonly PowerChannelKey[] = ['1', '2', '3', '4'];
 
     public readonly type = 'zc95';
+
+    public readonly info: Zc95DeviceInfo;
 
     public readonly events: DeviceLogicEventEmitter;
 
@@ -42,62 +50,53 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
 
     private readonly logger: Logger;
 
-    /** Set by `probe`. */
-    private attributes: DeviceAttributes<Zc95AttributesSchema> | undefined;
+    private attributes: DeviceAttributes<Zc95AttributesSchema>;
 
-    private fwVersion: string | undefined;
-
-    private _serialNumber: string | undefined;
-
-    public constructor(
+    private constructor(
         protocol: Zc95Protocol,
-        transport: Pick<DeviceTransport, 'onReceive'>,
+        transport: DeviceReadableTransport,
         msgFactory: Zc95MessageFactory,
         messageResponseHandler: MessageResponseHandler<Zc95Protocol>,
+        info: Zc95DeviceInfo,
+        patterns: PatternsMsgResponse['Patterns'],
         events: DeviceLogicEventEmitter,
         logger: Logger,
     ) {
         this.protocol = protocol;
         this.msgFactory = msgFactory;
         this.messageResponseHandler = messageResponseHandler;
+        this.info = info;
+        this.attributes = {
+            schema: zc95AttributesSchema({ activePattern: zc95ActivePatternSchema(patterns), patternStarted: false }),
+            values: { activePattern: 0, patternStarted: false },
+        };
         this.events = events;
         this.logger = logger;
 
         transport.onReceive(data => this.onReceivedMessage(data));
     }
 
-    public get info(): { fwVersion?: string } {
-        return { fwVersion: this.fwVersion };
-    }
-
-    /** Only reported by devices with fw >=2.0. */
-    public get serialNumber(): string | undefined {
-        return this._serialNumber;
-    }
-
     /** @throws if the device doesn't answer */
-    public async probe(): Promise<boolean> {
-        const versionDetails = await this.messageResponseHandler.send(this.msgFactory.createGetVersionDetails());
-        const { Patterns: patterns } = await this.messageResponseHandler.send(
-            this.msgFactory.createGetPatterns(),
+    public static async create(
+        protocol: Zc95Protocol,
+        transport: DeviceReadableTransport,
+        msgFactory: Zc95MessageFactory,
+        messageResponseHandler: MessageResponseHandler<Zc95Protocol>,
+        events: DeviceLogicEventEmitter,
+        logger: Logger,
+    ): Promise<Zc95DeviceLogic> {
+        const { ZC95: fwVersion, SerialNo: serialNumber } = await messageResponseHandler.send(msgFactory.createGetVersionDetails());
+        const { Patterns: patterns } = await messageResponseHandler.send(
+            msgFactory.createGetPatterns(),
             Zc95DeviceLogic.PATTERN_LIST_RESPONSE_TIMEOUT_MS,
         );
 
-        this.fwVersion = versionDetails.ZC95;
-        this._serialNumber = versionDetails.SerialNo;
-        this.attributes = {
-            schema: zc95AttributesSchema({ activePattern: zc95ActivePatternSchema(patterns), patternStarted: false }),
-            values: { activePattern: 0, patternStarted: false },
-        };
-
-        return true;
+        return new Zc95DeviceLogic(
+            protocol, transport, msgFactory, messageResponseHandler, { fwVersion, serialNumber }, patterns, events, logger,
+        );
     }
 
     public getAttributes(): DeviceAttributes<Zc95AttributesSchema> {
-        if (undefined === this.attributes) {
-            throw new Error('The device has not been probed yet');
-        }
-
         return this.attributes;
     }
 
@@ -116,7 +115,7 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
 
     /** Narrows the values to the ones of a started pattern. Throws if pattern not running. */
     private getStartedAttributeValues(): Zc95StartedAttributeValues {
-        const { values } = this.getAttributes();
+        const { values } = this.attributes;
 
         if (!('patternAttributes' in values)) {
             throw new Error('Pattern is not started');
@@ -126,7 +125,7 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
     }
 
     private getStartedSchema(): Zc95StartedAttributesSchema {
-        const { schema } = this.getAttributes();
+        const { schema } = this.attributes;
 
         if (!Zc95DeviceLogic.isStartedSchema(schema)) {
             throw new Error('Pattern is not started');
@@ -192,7 +191,7 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
     }
 
     private async setAttributeActivePattern(value: number): Promise<void> {
-        const { values } = this.getAttributes();
+        const { values } = this.attributes;
 
         if (values.activePattern === value) {
             return;
@@ -202,11 +201,11 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
             await this.setAttributePatternStarted(false);
         }
 
-        this.getAttributes().values.activePattern = value;
+        this.attributes.values.activePattern = value;
     }
 
     private async setAttributePatternStarted(value: boolean): Promise<void> {
-        const { schema, values: { activePattern, patternStarted } } = this.getAttributes();
+        const { schema, values: { activePattern, patternStarted } } = this.attributes;
 
         if (patternStarted === value) {
             return;
@@ -255,7 +254,7 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
     }
 
     private processPowerStatusMessage(msg: PowerStatusMsgResponse): void {
-        const { schema, values } = this.getAttributes();
+        const { schema, values } = this.attributes;
 
         if (!Zc95DeviceLogic.isStartedSchema(schema) || !('patternAttributes' in values)) {
             return;

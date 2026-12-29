@@ -60,18 +60,21 @@ describe('Zc95DeviceLogic', () => {
         };
     }
 
+    async function createLogic(): Promise<Zc95DeviceLogic> {
+        return Zc95DeviceLogic.create(mockProtocol, mockTransport, mockMsgFactory, mockMsgHandler, new EventEmitter(), mockLogger);
+    }
+
     /**
-     * Probes the logic and brings it into the state of `attributes` (started patterns get the defaults of
+     * Creates the logic and brings it into the state of `attributes` (started patterns get the defaults of
      * `patternMenuItems`), then creates the device hosting it. The calls made for that are cleared.
      */
     async function createDevice(overrides: CreateDeviceOverrides = {}): Promise<Device> {
         const attributes: Zc95AttributeValues = overrides.attributes ?? { activePattern: 0, patternStarted: false };
-        const logic = new Zc95DeviceLogic(mockProtocol, mockTransport, mockMsgFactory, mockMsgHandler, new EventEmitter(), mockLogger);
 
         mockMsgHandler.send
             .mockResolvedValueOnce({ Type: 'VersionDetails', MsgId: 1, Result: 'OK', ZC95: '1.0.0', WsMajor: 1, WsMinor: 0 } satisfies VersionMsgResponse)
             .mockResolvedValueOnce({ Type: 'PatternList', MsgId: 1, Result: 'OK', Patterns: defaultPatterns } satisfies PatternsMsgResponse);
-        await logic.probe();
+        const logic = await createLogic();
 
         if (attributes.patternStarted) {
             mockMsgHandler.send
@@ -140,14 +143,36 @@ describe('Zc95DeviceLogic', () => {
         mockLogger.child.mockReturnValue(mockLogger);
     });
 
-    describe('probe', () => {
+    describe('create', () => {
+        it('reports firmware version and serial number', async () => {
+            mockMsgHandler.send
+                .mockResolvedValueOnce({
+                    Type: 'VersionDetails', MsgId: 1, Result: 'OK', ZC95: '2.1.0', WsMajor: 1, WsMinor: 0, SerialNo: 'abc',
+                } satisfies VersionMsgResponse)
+                .mockResolvedValueOnce({ Type: 'PatternList', MsgId: 1, Result: 'OK', Patterns: defaultPatterns } satisfies PatternsMsgResponse);
+
+            const logic = await createLogic();
+
+            expect(logic.info).toStrictEqual({ fwVersion: '2.1.0', serialNumber: 'abc' });
+        });
+
+        it('only listens to the device once it is created, so an early PowerStatus does no harm', async () => {
+            mockMsgHandler.send.mockImplementation(async () => {
+                expect(mockTransport.onReceive).not.toHaveBeenCalled();
+
+                return Promise.reject(new Error('timeout'));
+            });
+
+            await expect(createLogic()).rejects.toThrow('timeout');
+            expect(mockTransport.onReceive).not.toHaveBeenCalled();
+        });
+
         it('fails when the pattern list can not be retrieved', async () => {
             mockMsgHandler.send
                 .mockResolvedValueOnce({ Type: 'VersionDetails', MsgId: 1, Result: 'OK', ZC95: '1.0.0', WsMajor: 1, WsMinor: 0 } satisfies VersionMsgResponse)
                 .mockRejectedValueOnce(new Error('timeout'));
-            const logic = new Zc95DeviceLogic(mockProtocol, mockTransport, mockMsgFactory, mockMsgHandler, new EventEmitter(), mockLogger);
 
-            await expect(logic.probe()).rejects.toThrow('timeout');
+            await expect(createLogic()).rejects.toThrow('timeout');
         });
     });
 

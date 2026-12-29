@@ -26,10 +26,10 @@ describe('PiperVirtualDeviceLogic', () => {
         vi.mocked(spawnProcess).mockReset();
     });
 
-    it('starts piper when probed, so the device only exists once piper runs', async () => {
+    it('starts piper before the logic exists', async () => {
         vi.mocked(spawnProcess).mockResolvedValue(fakePiperProcess() as never);
 
-        await createVirtualDevice(new PiperVirtualDeviceLogic({ model: 'model.onnx' }, createLogger()));
+        await PiperVirtualDeviceLogic.create({ model: 'model.onnx' }, createLogger());
 
         expect(spawnProcess).toHaveBeenCalledOnce();
     });
@@ -39,7 +39,7 @@ describe('PiperVirtualDeviceLogic', () => {
         vi.mocked(spawnProcess).mockResolvedValue(piper as never);
         const written: string[] = [];
         piper.stdin.on('data', (chunk: Buffer) => written.push(chunk.toString()));
-        const device = await createVirtualDevice(new PiperVirtualDeviceLogic({ model: 'model.onnx' }, createLogger()));
+        const device = createVirtualDevice(await PiperVirtualDeviceLogic.create({ model: 'model.onnx' }, createLogger()));
 
         const result = await device.updateDeviceData({ text: 'hello' });
         await flushPromises();
@@ -48,9 +48,9 @@ describe('PiperVirtualDeviceLogic', () => {
         expect(written).toStrictEqual(['hello\n']);
     });
 
-    it('fails to probe if piper cannot be started', async () => {
+    it('can not be created if piper cannot be started', async () => {
         vi.mocked(spawnProcess).mockRejectedValue(new Error('piper not found'));
 
-        await expect(new PiperVirtualDeviceLogic({ model: 'model.onnx' }, createLogger()).probe()).rejects.toThrow('piper not found');
+        await expect(PiperVirtualDeviceLogic.create({ model: 'model.onnx' }, createLogger())).rejects.toThrow('piper not found');
     });
 });

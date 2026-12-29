@@ -52,11 +52,6 @@ export default class ButtplugIoDeviceLogic implements DeviceLogic<ButtplugIoAttr
         return (sensorCount === 0) ? undefined : ButtplugIoDeviceLogic.SENSOR_POLL_INTERVAL_MS;
     }
 
-    /** The server only reports devices it's connected to already. */
-    public async probe(): Promise<boolean> {
-        return Promise.resolve(true);
-    }
-
     public getAttributes(): DeviceAttributes<ButtplugIoAttributesSchema> {
         return this.attributes;
     }

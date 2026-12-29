@@ -46,11 +46,7 @@ export default class EStim2bSerialDeviceProvider extends SerialDeviceProvider
         const parser = port.pipe(new ReadlineParser({ delimiter: '\n' }));
         const syncPort = new SynchronousSerialPort(deviceDetectionInfo.portInfo, parser, port, this.logger);
         const transport = this.transportFactory.create(syncPort, undefined, Buffer.from('\r'));
-        const logic = new EStim2bDeviceLogic(new EStim2bProtocol(), transport);
-
-        if (!await logic.probe()) {
-            throw new Error('Not an E-Stim Systems 2B');
-        }
+        const logic = await EStim2bDeviceLogic.create(new EStim2bProtocol(), transport);
 
         this.logger.info(`Module detected: E-Stim Systems 2B ${logic.info.fwVersion} (${deviceDetectionInfo.portInfo.serialNumber})`);
 

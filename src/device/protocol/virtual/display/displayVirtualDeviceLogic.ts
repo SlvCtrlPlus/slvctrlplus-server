@@ -19,10 +19,6 @@ export default class DisplayVirtualDeviceLogic implements DeviceLogic<DisplayAtt
 
     private content = '';
 
-    public async probe(): Promise<boolean> {
-        return Promise.resolve(true);
-    }
-
     public getAttributes(): DeviceAttributes<DisplayAttributesSchema> {
         return { schema: this.schema, values: { content: this.content } };
     }

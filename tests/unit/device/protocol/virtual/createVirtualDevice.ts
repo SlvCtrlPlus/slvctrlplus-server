@@ -13,10 +13,8 @@ export function createLogger(): Logger {
     return logger;
 }
 
-/** Probes the logic and creates the device hosting it, with a real validator. */
-export async function createVirtualDevice(logic: AnyDeviceLogic, logger = createLogger()): Promise<Device> {
-    await logic.probe();
-
+/** Creates the device hosting the logic, with a real validator. */
+export function createVirtualDevice(logic: AnyDeviceLogic, logger = createLogger()): Device {
     return new Device(
         { deviceId: DeviceId.create('device-id'), deviceName: 'device name', provider: 'virtual', connectedSince: new Date() },
         logic,

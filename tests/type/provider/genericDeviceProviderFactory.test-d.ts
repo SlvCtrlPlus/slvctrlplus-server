@@ -8,6 +8,7 @@ import type SerialDeviceTransportFactory from '../../../src/device/transport/ser
 import type DeviceFactory from '../../../src/device/deviceFactory.js';
 import type KnownDeviceRegistry from '../../../src/device/knownDeviceRegistry.js';
 import type JsonSchemaValidatorFactory from '../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
+import type EventEmitterFactory from '../../../src/factory/eventEmitterFactory.js';
 import type Logger from '../../../src/logging/Logger.js';
 
 declare const deviceManager: DeviceManager;
@@ -17,6 +18,7 @@ declare const transportFactory: SerialDeviceTransportFactory;
 declare const deviceFactory: DeviceFactory;
 declare const knownDeviceRegistry: KnownDeviceRegistry;
 declare const jsonSchemaValidatorFactory: JsonSchemaValidatorFactory;
+declare const eventEmitterFactory: EventEmitterFactory;
 declare const logger: Logger;
 
 const providerFactory = new GenericDeviceProviderFactory(
@@ -28,6 +30,7 @@ const providerFactory = new GenericDeviceProviderFactory(
     deviceFactory,
     knownDeviceRegistry,
     jsonSchemaValidatorFactory,
+    eventEmitterFactory,
     logger,
 );
 
@@ -44,5 +47,6 @@ new GenericDeviceProviderFactory(
     deviceFactory,
     knownDeviceRegistry,
     jsonSchemaValidatorFactory,
+    eventEmitterFactory,
     logger,
 );

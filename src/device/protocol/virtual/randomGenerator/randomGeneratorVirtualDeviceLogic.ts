@@ -27,7 +27,7 @@ export default class RandomGeneratorVirtualDeviceLogic implements DeviceLogic<Ra
 
     private value: number;
 
-    private interval: NodeJS.Timeout | undefined;
+    private readonly interval: NodeJS.Timeout;
 
     public constructor(config: RandomGeneratorVirtualDeviceConfig, events: DeviceLogicEventEmitter) {
         if (config.min >= config.max) {
@@ -40,15 +40,10 @@ export default class RandomGeneratorVirtualDeviceLogic implements DeviceLogic<Ra
         this.events = events;
         this.schema = randomGeneratorAttributesSchema(config);
         this.value = this.nextNumber();
-    }
-
-    public async probe(): Promise<boolean> {
         this.interval = setInterval(() => {
             this.value = this.nextNumber(this.value);
             this.events.emit('attributesChanged');
         }, RandomGeneratorVirtualDeviceLogic.INTERVAL_MS);
-
-        return Promise.resolve(true);
     }
 
     public getAttributes(): DeviceAttributes<RandomGeneratorAttributesSchema> {

@@ -1,10 +1,10 @@
-import { EventEmitter } from 'events';
 import type { ButtplugClientDevice, ButtplugNodeWebsocketClientConnector } from 'buttplug';
 import { ButtplugClient } from 'buttplug';
 import ButtplugIoDeviceLogic from './buttplugIoDeviceLogic.js';
 import type Device from '../../device.js';
 import DeviceProvider from '../../provider/deviceProvider.js';
 import type DeviceFactory from '../../deviceFactory.js';
+import type EventEmitterFactory from '../../../factory/eventEmitterFactory.js';
 import type KnownDeviceRegistry from '../../knownDeviceRegistry.js';
 import type Logger from '../../../logging/Logger.js';
 import { asyncHandler, setImmediateInterval } from '../../../util/async.js';
@@ -42,6 +42,8 @@ export default class ButtplugIoWebsocketDeviceProvider extends DeviceProvider<
 
     private readonly knownDeviceRegistry: KnownDeviceRegistry;
 
+    private readonly eventEmitterFactory: EventEmitterFactory;
+
     private readonly websocketAddress: string;
     private readonly autoScan: boolean;
     private readonly useDeviceNameAsId: boolean;
@@ -53,6 +55,7 @@ export default class ButtplugIoWebsocketDeviceProvider extends DeviceProvider<
         deviceManager: DeviceManager,
         deviceFactory: DeviceFactory,
         knownDeviceRegistry: KnownDeviceRegistry,
+        eventEmitterFactory: EventEmitterFactory,
         websocketAddress: string,
         autoScan: boolean,
         useDeviceNameAsId: boolean,
@@ -61,6 +64,7 @@ export default class ButtplugIoWebsocketDeviceProvider extends DeviceProvider<
         super(deviceManager, logger.child({ name: ButtplugIoWebsocketDeviceProvider.name }));
         this.deviceFactory = deviceFactory;
         this.knownDeviceRegistry = knownDeviceRegistry;
+        this.eventEmitterFactory = eventEmitterFactory;
         this.websocketAddress = websocketAddress;
         this.autoScan = autoScan;
         this.useDeviceNameAsId = useDeviceNameAsId;
@@ -112,12 +116,7 @@ export default class ButtplugIoWebsocketDeviceProvider extends DeviceProvider<
 
     protected override async createDevice(deviceDetectionInfo: ButtplugIoDeviceDetectionInfo): Promise<Device> {
         const { detectionId, buttplugClientDevice } = deviceDetectionInfo;
-        const logic = new ButtplugIoDeviceLogic(buttplugClientDevice, new EventEmitter(), this.logger);
-
-        if (!await logic.probe()) {
-            throw new Error(`Could not connect to buttplug.io device '${buttplugClientDevice.name}'`);
-        }
-
+        const logic = new ButtplugIoDeviceLogic(buttplugClientDevice, this.eventEmitterFactory.create(), this.logger);
         const { deviceModel } = logic.info;
         const provider = ButtplugIoWebsocketDeviceProvider.providerName;
         // known by its model, not by the type of the logic
@@ -131,7 +130,7 @@ export default class ButtplugIoWebsocketDeviceProvider extends DeviceProvider<
 
         this.knownDeviceRegistry.persist(knownDevice);
 
-        return device;
+        return Promise.resolve(device);
     }
 
     private connectClient(): void {

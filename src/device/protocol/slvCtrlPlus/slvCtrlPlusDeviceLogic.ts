@@ -15,13 +15,6 @@ type SlvCtrlPlusDeviceInfo = {
     protocolVersion: number;
 };
 
-/** What the device told about itself in `probe`. */
-type ProbedDevice = {
-    protocol: SlvCtrlProtocol;
-    info: SlvCtrlPlusDeviceInfo;
-    state: DeviceAttributes;
-};
-
 /** Its attributes are described by the device, so the schema is only known at runtime. */
 export default class SlvCtrlPlusDeviceLogic implements DeviceLogic
 {
@@ -30,57 +23,58 @@ export default class SlvCtrlPlusDeviceLogic implements DeviceLogic
 
     public readonly type = 'slvCtrlPlus';
 
+    public readonly info: SlvCtrlPlusDeviceInfo;
+
     public readonly pollInterval = 100;
 
-    private readonly transport: Pick<DeviceTransport, 'sendAndAwaitReceive'>;
+    private readonly transport: DeviceTransport;
 
     private readonly logger: Logger;
 
-    private probedDevice: ProbedDevice | undefined;
+    private readonly protocol: SlvCtrlProtocol;
 
-    public constructor(transport: Pick<DeviceTransport, 'sendAndAwaitReceive'>, logger: Logger) {
+    private readonly attributes: DeviceAttributes;
+
+    private constructor(protocol: SlvCtrlProtocol, transport: DeviceTransport, info: SlvCtrlPlusDeviceInfo, schema: TObject, logger: Logger) {
+        this.protocol = protocol;
         this.transport = transport;
+        this.info = info;
+        // the values are unknown until the first `status`
+        this.attributes = { schema, values: {} };
         this.logger = logger;
     }
 
-    public get info(): SlvCtrlPlusDeviceInfo {
-        return this.getProbedDevice().info;
-    }
-
     /** @throws if the device doesn't answer, or not as a SlvCtrl+ device */
-    public async probe(): Promise<boolean> {
-        await this.performHandshake();
+    public static async create(transport: DeviceTransport, logger: Logger): Promise<SlvCtrlPlusDeviceLogic> {
+        await SlvCtrlPlusDeviceLogic.performHandshake(transport, logger);
 
-        const { protocol, info } = await this.introduce();
-        const { data } = await this.send(protocol, { command: 'attributes', args: [] });
+        const { protocol, info } = await SlvCtrlPlusDeviceLogic.introduce(transport, logger);
+        const { data } = await SlvCtrlPlusDeviceLogic.sendCommand(protocol, transport, { command: 'attributes', args: [] });
 
-        this.probedDevice = { protocol, info, state: protocol.getAttributes(data) };
-
-        return true;
+        return new SlvCtrlPlusDeviceLogic(protocol, transport, info, protocol.parseAttributesSchema(data), logger);
     }
 
     public getAttributes(): DeviceAttributes {
-        return this.getProbedDevice().state;
+        return this.attributes;
     }
 
     /** One handler per writable attribute of the schema. */
     public updateHandlers(): UpdateHandlers<TObject> {
-        return Object.fromEntries(Object.entries(this.getAttributes().schema.properties)
+        return Object.fromEntries(Object.entries(this.attributes.schema.properties)
             .filter(([, property]) => property.readOnly !== true)
             .map(([key]) => [key, async (value: unknown): Promise<void> => this.setAttribute(key, value)]));
     }
 
     public async poll(): Promise<void> {
-        const { protocol, state } = this.getProbedDevice();
-        const response = await this.send(protocol, { command: 'status', args: [] });
+        const response = await this.send({ command: 'status', args: [] });
 
         for (const [attrKey, rawValue] of Object.entries(response.data)) {
-            if (!(attrKey in state.values)) {
+            if (!this.hasValue(attrKey)) {
                 continue;
             }
 
             if ('' === rawValue) {
-                state.values[attrKey] = undefined;
+                this.attributes.values[attrKey] = undefined;
                 continue;
             }
 
@@ -92,21 +86,71 @@ export default class SlvCtrlPlusDeviceLogic implements DeviceLogic
         return Promise.resolve();
     }
 
-    private getProbedDevice(): ProbedDevice {
-        if (undefined === this.probedDevice) {
-            throw new Error('The device has not been probed yet');
-        }
+    /** Whether the device reports a value for `key`: it's an attribute, and not a write-only one. */
+    private hasValue(key: string): boolean {
+        const { properties } = this.attributes.schema;
 
-        return this.probedDevice;
+        return Object.hasOwn(properties, key) && true !== properties[key]?.writeOnly;
     }
 
-    private async performHandshake(): Promise<void> {
+    private async setAttribute(key: string, value: unknown): Promise<void> {
+        const response = await this.send({
+            command: 'set',
+            args: [key, typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : JSON.stringify(value)],
+        });
+
+        if ('value' in response.data && this.hasValue(key)) {
+            this.storeResponseValue(key, response.data.value);
+        }
+    }
+
+    private async send(command: SlvCtrlProtocolCommand): Promise<SlvCtrlProtocolResponse> {
+        return SlvCtrlPlusDeviceLogic.sendCommand(this.protocol, this.transport, command);
+    }
+
+    private storeResponseValue(key: string, raw: string): void {
+        const { values } = this.attributes;
+        const value = this.parseResponseValue(key, raw);
+
+        if (undefined === value) {
+            this.logger.warn(`Ignoring invalid value '${raw}' reported for attribute '${key}'`);
+            return;
+        }
+
+        values[key] = value;
+    }
+
+    /**
+     * Parse a string value from the protocol response into the type the schema has for the given key.
+     * Falls back to generic parsing (number → string) when the schema has no type for it.
+     * Returns undefined if the value doesn't match the expected type.
+     */
+    private parseResponseValue(key: string, raw: string): unknown {
+        const type: unknown = this.attributes.schema.properties[key]?.type;
+        const num = Number(raw);
+        const isNumber = '' !== raw && !Number.isNaN(num);
+
+        switch (type) {
+            case 'boolean':
+                return raw === '1' || raw === 'true';
+            case 'integer':
+                return isNumber && Number.isInteger(num) ? num : undefined;
+            case 'number':
+                return isNumber ? num : undefined;
+            case 'string':
+                return raw;
+            default:
+                return isNumber ? num : raw;
+        }
+    }
+
+    private static async performHandshake(transport: DeviceTransport, logger: Logger): Promise<void> {
         for (let attempt = 1; ; attempt++) {
             try {
-                await this.transport.sendAndAwaitReceive(Buffer.from('clear'), SlvCtrlPlusDeviceLogic.HANDSHAKE_TIMEOUT_MS);
+                await transport.sendAndAwaitReceive(Buffer.from('clear'), SlvCtrlPlusDeviceLogic.HANDSHAKE_TIMEOUT_MS);
                 return;
             } catch (e: unknown) {
-                this.logger.info(`Handshake attempt ${attempt} failed: ${normalizeError(e).message}`);
+                logger.info(`Handshake attempt ${attempt} failed: ${normalizeError(e).message}`);
 
                 if (attempt === SlvCtrlPlusDeviceLogic.HANDSHAKE_MAX_ATTEMPTS) {
                     throw e;
@@ -116,9 +160,12 @@ export default class SlvCtrlPlusDeviceLogic implements DeviceLogic
     }
 
     /** The format of the answer tells the protocol the device speaks. */
-    private async introduce(): Promise<Pick<ProbedDevice, 'protocol' | 'info'>> {
-        const response = await this.transport.sendAndAwaitReceive(Buffer.from('introduce'), SlvCtrlProtocol.transportTimeoutMs);
-        const protocol = this.detectProtocol(response.toString('utf-8'));
+    private static async introduce(
+        transport: DeviceTransport,
+        logger: Logger,
+    ): Promise<{ protocol: SlvCtrlProtocol, info: SlvCtrlPlusDeviceInfo }> {
+        const response = await transport.sendAndAwaitReceive(Buffer.from('introduce'), SlvCtrlProtocol.transportTimeoutMs);
+        const protocol = SlvCtrlPlusDeviceLogic.detectProtocol(response.toString('utf-8'), logger);
         const decodedResponse = protocol.decode(response);
 
         if ('error' in decodedResponse) {
@@ -147,31 +194,22 @@ export default class SlvCtrlPlusDeviceLogic implements DeviceLogic
         return { protocol, info: { deviceModel, fwVersion, protocolVersion } };
     }
 
-    private detectProtocol(introduction: string): SlvCtrlProtocol {
+    private static detectProtocol(introduction: string, logger: Logger): SlvCtrlProtocol {
         if (/^introduce;([^,;]+),(\d+),(\d+)$/.test(introduction)) {
-            this.logger.info('SlvCtrl protocol <V1 detected');
+            logger.info('SlvCtrl protocol <V1 detected');
             return new SlvCtrlProtocolLegacy();
         }
 
         return new SlvCtrlProtocolV1();
     }
 
-    private async setAttribute(key: string, value: unknown): Promise<void> {
-        const { protocol, state } = this.getProbedDevice();
-        const response = await this.send(protocol, {
-            command: 'set',
-            args: [key, typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : JSON.stringify(value)],
-        });
-
-        // Write-only attributes are not part of the state
-        if ('value' in response.data && true !== state.schema.properties[key]?.writeOnly) {
-            this.storeResponseValue(key, response.data.value);
-        }
-    }
-
-    private async send(protocol: SlvCtrlProtocol, command: SlvCtrlProtocolCommand): Promise<SlvCtrlProtocolResponse> {
+    private static async sendCommand(
+        protocol: SlvCtrlProtocol,
+        transport: DeviceTransport,
+        command: SlvCtrlProtocolCommand,
+    ): Promise<SlvCtrlProtocolResponse> {
         const encodedCommand = protocol.encode(command);
-        const response = await this.transport.sendAndAwaitReceive(encodedCommand, SlvCtrlProtocol.transportTimeoutMs);
+        const response = await transport.sendAndAwaitReceive(encodedCommand, SlvCtrlProtocol.transportTimeoutMs);
         const decodedResponse = protocol.decode(response);
 
         if ('error' in decodedResponse) {
@@ -189,41 +227,5 @@ export default class SlvCtrlPlusDeviceLogic implements DeviceLogic
         }
 
         return message;
-    }
-
-    private storeResponseValue(key: string, raw: string): void {
-        const { values } = this.getAttributes();
-        const value = this.parseResponseValue(key, raw);
-
-        if (undefined === value) {
-            this.logger.warn(`Ignoring invalid value '${raw}' reported for attribute '${key}'`);
-            return;
-        }
-
-        values[key] = value;
-    }
-
-    /**
-     * Parse a string value from the protocol response into the type the schema has for the given key.
-     * Falls back to generic parsing (number → string) when the schema has no type for it.
-     * Returns undefined if the value doesn't match the expected type.
-     */
-    private parseResponseValue(key: string, raw: string): unknown {
-        const type: unknown = this.getAttributes().schema.properties[key]?.type;
-        const num = Number(raw);
-        const isNumber = '' !== raw && !Number.isNaN(num);
-
-        switch (type) {
-            case 'boolean':
-                return raw === '1' || raw === 'true';
-            case 'integer':
-                return isNumber && Number.isInteger(num) ? num : undefined;
-            case 'number':
-                return isNumber ? num : undefined;
-            case 'string':
-                return raw;
-            default:
-                return isNumber ? num : raw;
-        }
     }
 }

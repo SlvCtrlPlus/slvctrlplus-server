@@ -53,28 +53,26 @@ describe('slvCtrlProtocolV1', () => {
 
         expectToBeSuccessfulDecodeResult(decodedResponse);
 
-        const result = protocol.getAttributes(decodedResponse.message.data);
+        const schema = protocol.parseAttributesSchema(decodedResponse.message.data);
 
         // Assert
-        expect(TypeGuard.IsObject(result.schema)).toBe(true);
+        expect(TypeGuard.IsObject(schema)).toBe(true);
 
-        if (!TypeGuard.IsObject(result.schema)) {
+        if (!TypeGuard.IsObject(schema)) {
             return;
         }
 
-        const { properties: props } = result.schema;
+        const { properties: props } = schema;
         expect(Object.keys(props).length).toBe(8);
 
         // connected: ro[bool]
         expect(props['connected']?.[Kind]).toBe('Boolean');
         expect(props['connected']?.readOnly).toBe(true);
-        expect(result.values.connected).toBeUndefined();
 
         // adc: rw[bool]
         expect(props['adc']?.[Kind]).toBe('Boolean');
         expect(props['adc']?.readOnly).toBeUndefined();
         expect(props['adc']?.writeOnly).toBeUndefined();
-        expect(result.values.adc).toBeUndefined();
 
         // mode: rw[int(118..140)] (range int)
         expect(props['mode']?.[Kind]).toBe('Integer');
@@ -82,12 +80,10 @@ describe('slvCtrlProtocolV1', () => {
         expect(props['mode']?.minimum).toBe(118);
         expect(props['mode']?.maximum).toBe(140);
         expect(props['mode']?.['x-increment-step']).toBe(1);
-        expect(result.values.mode).toBeUndefined();
 
         // levelA: rw[int]
         expect(props['levelA']?.[Kind]).toBe('Integer');
         expect(props['levelA']?.readOnly).toBeUndefined();
-        expect(result.values.levelA).toBeUndefined();
 
         // levelB: rw[str(foo|bar|baz)] (string list → strProperty with oneOf)
         expect(props['levelB']?.[Kind]).toBe('String');
@@ -97,17 +93,14 @@ describe('slvCtrlProtocolV1', () => {
             { const: 'bar', 'x-label': 'bar' },
             { const: 'baz', 'x-label': 'baz' },
         ]);
-        expect(result.values.levelB).toBeUndefined();
 
         // levelC: wo[str]
         expect(props['levelC']?.[Kind]).toBe('String');
         expect(props['levelC']?.writeOnly).toBe(true);
-        expect(result.values).not.toHaveProperty('levelC');
 
         // levelD: rw[float]
         expect(props['levelD']?.[Kind]).toBe('Number');
         expect(props['levelD']?.readOnly).toBeUndefined();
-        expect(result.values.levelD).toBeUndefined();
 
         // levelE: rw[int(1|2)] (integer list → listIntProperty with oneOf)
         expect(props['levelE']?.[Kind]).toBe('Integer');
@@ -116,7 +109,6 @@ describe('slvCtrlProtocolV1', () => {
             { const: 1, 'x-label': '1' },
             { const: 2, 'x-label': '2' },
         ]);
-        expect(result.values.levelE).toBeUndefined();
 
     });
 
@@ -148,16 +140,16 @@ describe('slvCtrlProtocolV1', () => {
 
         expectToBeSuccessfulDecodeResult(decodedResponse);
 
-        const result = protocol.getAttributes(decodedResponse.message.data);
+        const schema = protocol.parseAttributesSchema(decodedResponse.message.data);
 
         // Assert
-        expect(TypeGuard.IsObject(result.schema)).toBe(true);
+        expect(TypeGuard.IsObject(schema)).toBe(true);
 
-        if (!TypeGuard.IsObject(result.schema)) {
+        if (!TypeGuard.IsObject(schema)) {
             return;
         }
 
-        expect(Object.keys(result.schema.properties).length).toBe(0);
+        expect(Object.keys(schema.properties).length).toBe(0);
     });
 
     it('ignores empty attributes', async () => {
@@ -171,16 +163,16 @@ describe('slvCtrlProtocolV1', () => {
 
         expectToBeSuccessfulDecodeResult(decodedResponse);
 
-        const result = protocol.getAttributes(decodedResponse.message.data);
+        const schema = protocol.parseAttributesSchema(decodedResponse.message.data);
 
         // Assert
-        expect(TypeGuard.IsObject(result.schema)).toBe(true);
+        expect(TypeGuard.IsObject(schema)).toBe(true);
 
-        if (!TypeGuard.IsObject(result.schema)) {
+        if (!TypeGuard.IsObject(schema)) {
             return;
         }
 
-        expect(Object.keys(result.schema.properties).length).toBe(0);
+        expect(Object.keys(schema.properties).length).toBe(0);
     });
 
     it('ignores malformed attributes', async () => {
@@ -194,20 +186,20 @@ describe('slvCtrlProtocolV1', () => {
 
         expectToBeSuccessfulDecodeResult(decodedResult);
 
-        const result = protocol.getAttributes(decodedResult.message.data);
+        const schema = protocol.parseAttributesSchema(decodedResult.message.data);
 
         // Assert
-        expect(TypeGuard.IsObject(result.schema)).toBe(true);
+        expect(TypeGuard.IsObject(schema)).toBe(true);
 
-        if (!TypeGuard.IsObject(result.schema)) {
+        if (!TypeGuard.IsObject(schema)) {
             return;
         }
 
-        expect(Object.keys(result.schema.properties).length).toBe(1);
+        expect(Object.keys(schema.properties).length).toBe(1);
 
-        expect(result.schema.properties['bar']?.[Kind]).toBe('Boolean');
-        expect(result.schema.properties['bar']?.readOnly).toBeUndefined();
-        expect(result.schema.properties['bar']?.writeOnly).toBeUndefined();
+        expect(schema.properties['bar']?.[Kind]).toBe('Boolean');
+        expect(schema.properties['bar']?.readOnly).toBeUndefined();
+        expect(schema.properties['bar']?.writeOnly).toBeUndefined();
     });
 
     it('parses successful status response', async () => {
@@ -283,30 +275,30 @@ describe('slvCtrlProtocolV1', () => {
         });
     });
 
-    describe('getAttributes', () => {
+    describe('parseAttributesSchema', () => {
         it('throws when an attribute has an unknown data type', () => {
             const protocol = new SlvCtrlProtocolV1();
 
-            expect(() => protocol.getAttributes({ myAttr: 'rw[unknownType]' }))
+            expect(() => protocol.parseAttributesSchema({ myAttr: 'rw[unknownType]' }))
                 .toThrow('Unknown attribute data type: unknownType');
         });
 
         it('accepts updates while attributes have no value yet (e.g. write-only ones)', () => {
             const ajv = new Ajv2020({ allErrors: true, strict: true });
             registerAttributeSchemaKeywords(ajv);
-            const { schema, values } = new SlvCtrlProtocolV1().getAttributes({ level: 'rw[int(0..100)]', fire: 'wo[bool]' });
+            const schema = new SlvCtrlProtocolV1().parseAttributesSchema({ level: 'rw[int(0..100)]', fire: 'wo[bool]' });
             const validator = new JsonSchemaValidatorFactory(ajv).create(schema);
 
-            expect(validator.validate({ ...values, level: 20 })).toBe(true);
+            expect(validator.validate({ level: 20 })).toBe(true);
         });
 
         it('rejects attributes the device does not have', () => {
             const ajv = new Ajv2020({ allErrors: true, strict: true });
             registerAttributeSchemaKeywords(ajv);
-            const { schema, values } = new SlvCtrlProtocolV1().getAttributes({ level: 'rw[int(0..100)]' });
+            const schema = new SlvCtrlProtocolV1().parseAttributesSchema({ level: 'rw[int(0..100)]' });
             const validator = new JsonSchemaValidatorFactory(ajv).create(schema);
 
-            expect(validator.validate({ ...values, unknown: 1 })).toBe(false);
+            expect(validator.validate({ unknown: 1 })).toBe(false);
         });
     });
 });

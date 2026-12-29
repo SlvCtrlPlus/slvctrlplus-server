@@ -29,7 +29,7 @@ describe('RandomGeneratorVirtualDeviceLogic', () => {
     it('starts with a number within the configured range, which is part of the schema', async () => {
         const logger = createLogger();
         const logic = new RandomGeneratorVirtualDeviceLogic({ min: 1, max: 3 }, new EventEmitter());
-        const device = await createVirtualDevice(logic, logger);
+        const device = createVirtualDevice(logic, logger);
 
         expect([1, 2, 3]).toContain(device.getDeviceData().value);
         expect(logic.getAttributes().schema.properties.value).toMatchObject({ minimum: 1, maximum: 3 });
@@ -39,7 +39,7 @@ describe('RandomGeneratorVirtualDeviceLogic', () => {
     });
 
     it('has a new number within the configured range every 100ms, different from the previous one', async () => {
-        const device = await createVirtualDevice(new RandomGeneratorVirtualDeviceLogic({ min: 1, max: 3 }, new EventEmitter()));
+        const device = createVirtualDevice(new RandomGeneratorVirtualDeviceLogic({ min: 1, max: 3 }, new EventEmitter()));
 
         for (let i = 0; i < 5; i++) {
             const previous = device.getDeviceData().value;
@@ -57,7 +57,7 @@ describe('RandomGeneratorVirtualDeviceLogic', () => {
     });
 
     it('stops changing the number when closed', async () => {
-        const device = await createVirtualDevice(new RandomGeneratorVirtualDeviceLogic({ min: 1, max: 3 }, new EventEmitter()));
+        const device = createVirtualDevice(new RandomGeneratorVirtualDeviceLogic({ min: 1, max: 3 }, new EventEmitter()));
 
         await device.close();
         const data = device.getDeviceData();

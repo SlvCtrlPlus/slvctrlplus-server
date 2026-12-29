@@ -1,4 +1,3 @@
-import { EventEmitter } from 'events';
 import type { Pimple, ServiceProvider } from '@timesplinter/pimple';
 import DeviceManager from '../device/deviceManager.js';
 import type { Config } from 'unique-names-generator';
@@ -65,6 +64,7 @@ export default class DeviceServiceProvider implements ServiceProvider<ServiceMap
                 container.get('device.manager'),
                 container.get('device.factory'),
                 container.get('device.knownDeviceRegistry'),
+                container.get('factory.eventEmitter'),
                 container.get('logger.default'),
             ),
         );
@@ -113,10 +113,10 @@ export default class DeviceServiceProvider implements ServiceProvider<ServiceMap
                 container.get('logger.default'),
             )
                 .addLogic('randomGenerator', randomGeneratorVirtualDeviceConfigSchema, config =>
-                    new RandomGeneratorVirtualDeviceLogic(config, new EventEmitter()))
+                    new RandomGeneratorVirtualDeviceLogic(config, container.get('factory.eventEmitter').create()))
                 .addLogic('display', noDeviceConfigSchema, () => new DisplayVirtualDeviceLogic())
                 .addLogic('tts', ttsVirtualDeviceConfigSchema, (config, logger) => new TtsVirtualDeviceLogic(config, logger))
-                .addLogic('piper', piperVirtualDeviceConfigSchema, (config, logger) => new PiperVirtualDeviceLogic(config, logger));
+                .addLogic('piper', piperVirtualDeviceConfigSchema, async (config, logger) => PiperVirtualDeviceLogic.create(config, logger));
         });
 
         container.set('device.updater', () => {
@@ -164,6 +164,7 @@ export default class DeviceServiceProvider implements ServiceProvider<ServiceMap
             container.get('device.factory'),
             container.get('device.knownDeviceRegistry'),
             container.get('factory.validator.schema.json'),
+            container.get('factory.eventEmitter'),
             container.get('logger.default'),
         ));
 
@@ -184,6 +185,7 @@ export default class DeviceServiceProvider implements ServiceProvider<ServiceMap
             container.get('device.observer.ble'),
             container.get('device.factory'),
             container.get('device.knownDeviceRegistry'),
+            container.get('factory.eventEmitter'),
             container.get('logger.default'),
         ));
 

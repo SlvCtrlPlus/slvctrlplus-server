@@ -28,7 +28,7 @@ describe('EStim2bDeviceLogic', () => {
         };
     }
 
-    /** Probes the logic with `status` and creates the device hosting it; calls made by the probe are cleared. */
+    /** Creates the logic with `status` as the first status and the device hosting it; the calls made for that are cleared. */
     async function createDevice(
         status: EStim2bStatus,
         protocol: MockProxy<EStim2bProtocol>,
@@ -39,8 +39,7 @@ describe('EStim2bDeviceLogic', () => {
         transport.sendAndAwaitReceive.mockResolvedValueOnce(Buffer.from('status'));
         protocol.decode.mockReturnValueOnce({ message: status });
 
-        const logic = new EStim2bDeviceLogic(protocol, transport);
-        await logic.probe();
+        const logic = await EStim2bDeviceLogic.create(protocol, transport);
 
         for (const fn of [protocol.createGetStatusCommand, protocol.encode, protocol.decode, transport.sendAndAwaitReceive]) {
             fn.mockClear();

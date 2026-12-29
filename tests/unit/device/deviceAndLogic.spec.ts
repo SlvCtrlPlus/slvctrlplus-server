@@ -73,10 +73,6 @@ class TestLogic implements DeviceLogic<TObject, TestNotifications> {
         this.events = events;
     }
 
-    public async probe(): Promise<boolean> {
-        return Promise.resolve(true);
-    }
-
     public getAttributes(): DeviceAttributes {
         return this.attributes;
     }
@@ -182,7 +178,6 @@ describe('Device and its logic', () => {
         const logic: AnyDeviceLogic = {
             type: 'quiet',
             info: {},
-            probe: async () => Promise.resolve(true),
             getAttributes: () => ({ schema: normalSchema, values: { level: 4, boost: false, battery: 50 } }),
             updateHandlers: () => ({}),
             close: async () => Promise.resolve(),

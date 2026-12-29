@@ -1,4 +1,3 @@
-import { EventEmitter } from 'events';
 import type { SerialPortStream } from '@serialport/stream';
 import type Logger from '../../../logging/Logger.js';
 import type { SerialDeviceProviderPortOpenOptions } from '../../provider/serialDeviceProvider.js';
@@ -9,6 +8,7 @@ import { DeviceId } from '../../deviceId.js';
 import Zc95DeviceLogic from './zc95DeviceLogic.js';
 import type Device from '../../device.js';
 import type SerialPortFactory from '../../../factory/serialPortFactory.js';
+import type EventEmitterFactory from '../../../factory/eventEmitterFactory.js';
 import { FrameParser } from '../../../serial/frameParser.js';
 import SynchronousSerialPort from '../../../serial/synchronousSerialPort.js';
 import Zc95Protocol from './zc95Protocol.js';
@@ -34,6 +34,8 @@ export default class Zc95SerialDeviceProvider extends SerialDeviceProvider
 
     private readonly jsonSchemaValidatorFactory: JsonSchemaValidatorFactory;
 
+    private readonly eventEmitterFactory: EventEmitterFactory;
+
     public constructor(
         deviceManager: DeviceManager,
         serialPortFactory: SerialPortFactory,
@@ -42,6 +44,7 @@ export default class Zc95SerialDeviceProvider extends SerialDeviceProvider
         deviceFactory: DeviceFactory,
         knownDeviceRegistry: KnownDeviceRegistry,
         jsonSchemaValidatorFactory: JsonSchemaValidatorFactory,
+        eventEmitterFactory: EventEmitterFactory,
         logger: Logger,
     ) {
         super(deviceManager, serialPortFactory, serialPortObserver, logger.child({ name: Zc95SerialDeviceProvider.name }));
@@ -50,6 +53,7 @@ export default class Zc95SerialDeviceProvider extends SerialDeviceProvider
         this.deviceFactory = deviceFactory;
         this.knownDeviceRegistry = knownDeviceRegistry;
         this.jsonSchemaValidatorFactory = jsonSchemaValidatorFactory;
+        this.eventEmitterFactory = eventEmitterFactory;
     }
 
     protected async connectSerialDevice(deviceDetectionInfo: SerialDeviceDetectionInfo, port: SerialPortStream): Promise<Device> {
@@ -72,16 +76,14 @@ export default class Zc95SerialDeviceProvider extends SerialDeviceProvider
         this.logger.debug(`Reset device connection`);
         await this.reset(port, false);
 
-        const logic = new Zc95DeviceLogic(protocol, transport, messageFactory, messageResponseHandler, new EventEmitter(), this.logger);
-
-        if (!await logic.probe()) {
-            throw new Error('Not a ZC95');
-        }
+        const logic = await Zc95DeviceLogic.create(
+            protocol, transport, messageFactory, messageResponseHandler, this.eventEmitterFactory.create(), this.logger,
+        );
 
         this.logger.info(`Module detected: ZC95 ${logic.info.fwVersion} (${deviceDetectionInfo.portInfo.serialNumber})`);
 
         const provider = Zc95SerialDeviceProvider.providerName;
-        const { serialNumber } = logic;
+        const { serialNumber } = logic.info;
         const deviceId = serialNumber !== undefined
             ? DeviceId.create(serialNumber)
             : DeviceId.fromDetectionId(deviceDetectionInfo.detectionId);

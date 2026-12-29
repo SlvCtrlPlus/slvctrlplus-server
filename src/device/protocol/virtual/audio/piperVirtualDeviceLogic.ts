@@ -4,6 +4,7 @@ import fs from 'fs';
 import type { Readable, Writable } from 'stream';
 import type { DeviceLogic, DeviceAttributes, UpdateHandlers } from '../../../logic/deviceLogic.js';
 import type Logger from '../../../../logging/Logger.js';
+import { logError } from '../../../../util/error.js';
 import { spawnProcess } from '../../../../util/process.js';
 import type { PiperVirtualDeviceConfig } from './piperVirtualDeviceConfig.js';
 import DevNullStream from '../../../../util/devNullStream.js';
@@ -24,6 +25,8 @@ const PiperModelMetadataSchema = Type.Object({
 
 type PiperModelMetadata = Static<typeof PiperModelMetadataSchema>;
 
+type PiperProcess = ChildProcessByStdio<Writable, Readable, Readable>;
+
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 const piperAttributesSchema = () => Type.Object({
     text: writeOnlyProperty(strProperty({ label: 'Text' })),
@@ -39,32 +42,39 @@ export default class PiperVirtualDeviceLogic implements DeviceLogic<PiperAttribu
 
     public readonly info = { deviceModel: 'piper', fwVersion: VIRTUAL_DEVICE_FIRMWARE_VERSION };
 
-    private readonly config: PiperVirtualDeviceConfig;
-
     private readonly logger: Logger;
 
     private readonly schema = piperAttributesSchema();
 
     private queuing = false;
 
-    private piperProcess?: ChildProcessByStdio<Writable, Readable, Readable>;
+    private piperProcess?: PiperProcess;
     private speaker?: Speaker;
-    private speakerOptions: Speaker.Options = {};
+    private readonly speakerOptions: Speaker.Options;
     private speakerCoolDown = false;
 
     /** Texts waiting to be sent to piper (only the latest one unless queuing is enabled). */
     private pendingTexts: string[] = [];
 
-    public constructor(config: PiperVirtualDeviceConfig, logger: Logger) {
-        this.config = config;
+    private constructor(piperProcess: PiperProcess, speakerOptions: Speaker.Options, logger: Logger) {
+        this.piperProcess = piperProcess;
+        this.speakerOptions = speakerOptions;
         this.logger = logger;
     }
 
-    /** Starts piper; the device only exists once piper runs. */
-    public async probe(): Promise<boolean> {
-        await this.startPiper();
+    /** @throws if piper can't be started */
+    public static async create(config: PiperVirtualDeviceConfig, logger: Logger): Promise<PiperVirtualDeviceLogic> {
+        try {
+            const modelJson = await PiperVirtualDeviceLogic.readModelJson(config.model, logger);
+            const speakerOptions = PiperVirtualDeviceLogic.createSpeakerOptionsFromModelMetadata(modelJson, logger);
+            const piperProcess = await PiperVirtualDeviceLogic.startPiper(config, logger);
 
-        return true;
+            return new PiperVirtualDeviceLogic(piperProcess, speakerOptions, logger);
+        } catch (e: unknown) {
+            logError(logger, 'Could not start piper', e);
+
+            throw e;
+        }
     }
 
     public getAttributes(): DeviceAttributes<PiperAttributesSchema> {
@@ -133,102 +143,6 @@ export default class PiperVirtualDeviceLogic implements DeviceLogic<PiperAttribu
         this.pendingTexts = [];
     }
 
-    private async startPiper(): Promise<void> {
-        try {
-            const modelJson = await this.readModelJson(this.config.model);
-
-            this.speakerOptions = this.createSpeakerOptionsFromModelMetadata(modelJson);
-
-            const piperProcess = await spawnProcess(
-                this.config.binary ?? 'piper',
-                ['--model', this.config.model, '--output-raw'],
-                {
-                    env: { ...process.env, PIPER_NO_PLAYER: '1' },
-                    stdio: ['pipe', 'pipe', 'pipe'],
-                    detached: true,
-                },
-            );
-
-            piperProcess.stderr.on('data', (data: Buffer) => {
-                this.logger.error('Piper stderr: %s', data.toString());
-            });
-
-            piperProcess.stdin.on('error', (err: Error) => {
-                this.logger.error('Piper stdin error:', err);
-            });
-
-            this.piperProcess = piperProcess;
-
-            this.logger.info(`Piper started with model: ${this.config.model}`);
-        } catch (e: unknown) {
-            if (e instanceof Error) {
-                this.logger.error(`Could not start piper: ${e.message}`, e);
-            } else {
-                this.logger.error('Could not start piper: Unknown error', e);
-            }
-
-            throw e;
-        }
-    }
-
-    private createSpeakerOptionsFromModelMetadata(metadata: PiperModelMetadata | undefined): Speaker.Options {
-        let channels = 1;
-
-        if (undefined === metadata?.num_speakers) {
-            this.logger.warn(`Channels missing from piper model metadata file, falling back to ${channels}`);
-        } else {
-            channels = metadata.num_speakers;
-        }
-
-        let bitDepth = 16;
-
-        if (undefined === metadata?.sample_width) {
-            this.logger.warn(`Bit depth missing from piper model metadata file, falling back to ${bitDepth}`);
-        } else {
-            bitDepth = metadata.sample_width * BITS_PER_BYTE;
-        }
-
-        let sampleRate = 22050;
-
-        if (undefined === metadata?.audio?.sample_rate) {
-            this.logger.warn(`Sample rate from piper model metadata file, falling back to ${sampleRate}`);
-        } else {
-            sampleRate = metadata.audio.sample_rate
-            ;
-        }
-
-        return {
-            channels,
-            bitDepth,
-            sampleRate,
-        };
-    }
-
-    private async readModelJson(modelFilePath: string): Promise<PiperModelMetadata | undefined> {
-        const metadataFilePath = `${modelFilePath}.json`;
-
-        try {
-            const fileContent = await fs.promises.readFile(metadataFilePath, 'utf-8');
-            const json: unknown = JSON.parse(fileContent);
-
-            if (!Value.Check(PiperModelMetadataSchema, json)) {
-                this.logger.warn(`Metadata file '${metadataFilePath}' has an unexpected shape. Ignoring it.`);
-                return undefined;
-            }
-
-            this.logger.info(`Successfully read metadata for Piper model from '${metadataFilePath}'`);
-
-            return json;
-        } catch (e: unknown) {
-            if (typeof e === 'object' && e !== null && 'code' in e && e.code === 'ENOENT') {
-                this.logger.warn(`Could not read Piper model metadata file '${metadataFilePath}'`);
-                return undefined;
-            }
-
-            throw e;
-        }
-    }
-
     private startPlayback(): void {
         if (undefined === this.piperProcess || undefined !== this.speaker) {
             return;
@@ -263,5 +177,87 @@ export default class PiperVirtualDeviceLogic implements DeviceLogic<PiperAttribu
         this.logger.debug('Speaker stopped');
 
         return true;
+    }
+
+    private static async startPiper(config: PiperVirtualDeviceConfig, logger: Logger): Promise<PiperProcess> {
+        const piperProcess = await spawnProcess(
+            config.binary ?? 'piper',
+            ['--model', config.model, '--output-raw'],
+            {
+                env: { ...process.env, PIPER_NO_PLAYER: '1' },
+                stdio: ['pipe', 'pipe', 'pipe'],
+                detached: true,
+            },
+        );
+
+        piperProcess.stderr.on('data', (data: Buffer) => {
+            logger.error('Piper stderr: %s', data.toString());
+        });
+
+        piperProcess.stdin.on('error', (err: Error) => {
+            logger.error('Piper stdin error:', err);
+        });
+
+        logger.info(`Piper started with model: ${config.model}`);
+
+        return piperProcess;
+    }
+
+    private static createSpeakerOptionsFromModelMetadata(metadata: PiperModelMetadata | undefined, logger: Logger): Speaker.Options {
+        let channels = 1;
+
+        if (undefined === metadata?.num_speakers) {
+            logger.warn(`Channels missing from piper model metadata file, falling back to ${channels}`);
+        } else {
+            channels = metadata.num_speakers;
+        }
+
+        let bitDepth = 16;
+
+        if (undefined === metadata?.sample_width) {
+            logger.warn(`Bit depth missing from piper model metadata file, falling back to ${bitDepth}`);
+        } else {
+            bitDepth = metadata.sample_width * BITS_PER_BYTE;
+        }
+
+        let sampleRate = 22050;
+
+        if (undefined === metadata?.audio?.sample_rate) {
+            logger.warn(`Sample rate from piper model metadata file, falling back to ${sampleRate}`);
+        } else {
+            sampleRate = metadata.audio.sample_rate
+            ;
+        }
+
+        return {
+            channels,
+            bitDepth,
+            sampleRate,
+        };
+    }
+
+    private static async readModelJson(modelFilePath: string, logger: Logger): Promise<PiperModelMetadata | undefined> {
+        const metadataFilePath = `${modelFilePath}.json`;
+
+        try {
+            const fileContent = await fs.promises.readFile(metadataFilePath, 'utf-8');
+            const json: unknown = JSON.parse(fileContent);
+
+            if (!Value.Check(PiperModelMetadataSchema, json)) {
+                logger.warn(`Metadata file '${metadataFilePath}' has an unexpected shape. Ignoring it.`);
+                return undefined;
+            }
+
+            logger.info(`Successfully read metadata for Piper model from '${metadataFilePath}'`);
+
+            return json;
+        } catch (e: unknown) {
+            if (typeof e === 'object' && e !== null && 'code' in e && e.code === 'ENOENT') {
+                logger.warn(`Could not read Piper model metadata file '${metadataFilePath}'`);
+                return undefined;
+            }
+
+            throw e;
+        }
     }
 }

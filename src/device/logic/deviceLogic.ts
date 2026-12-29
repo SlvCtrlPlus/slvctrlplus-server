@@ -43,7 +43,7 @@ export type DeviceNotification<TNotifications extends DeviceNotifications> =
  */
 export type DeviceAttributes<S extends TObject = TObject> = { schema: S, values: Mutable<Static<S>> };
 
-/** What the device is, e.g. reported during `probe`. */
+/** What the device is, e.g. reported during the handshake. */
 type DeviceInfo = {
     deviceModel?: string;
     fwVersion?: string | number;
@@ -71,6 +71,12 @@ export type DeviceLogicEventEmitter<TNotifications extends DeviceNotifications =
 /**
  * Talks to one device and owns the values and schema of its attributes. The core device calls it one call at a time and reads its
  * attributes after each handler and poll.
+ *
+ * A logic that exists is ready to use. If it has to ask the device for something first (e.g. a handshake) or to start something,
+ * it has a static `create()` which throws if that fails.
+ *
+ * TODO With the detection redesign: `create()` returns `null` for "not my device" and throws if something goes wrong. Needs a
+ * `TimeoutError`, to tell "no answer" from other failures.
  */
 export type DeviceLogic<S extends TObject = TObject, TNotifications extends DeviceNotifications = NoDeviceNotifications> = {
     /** Identifies the protocol, e.g. `zc95`. */
@@ -80,8 +86,6 @@ export type DeviceLogic<S extends TObject = TObject, TNotifications extends Devi
     readonly events?: DeviceLogicEventEmitter<TNotifications>;
     /** How often the device calls `poll` (if there is one) and reads the attributes afterwards, in ms. */
     readonly pollInterval?: number;
-    /** Checks it's the expected device (handshake). Called once, before the device exists. */
-    probe: () => Promise<boolean>;
     getAttributes: () => DeviceAttributes<S>;
     /**
      * One handler per writable attribute, run in this order when an update has several of them. A handler sends

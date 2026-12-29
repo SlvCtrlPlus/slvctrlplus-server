@@ -4,7 +4,7 @@ import type MessageResponseHandler from '../messageResponseHandler.js';
 import AiroticProtocol from './airoticProtocol.js';
 import type { AiroticProtocolMessageWithoutResponse } from './airoticProtocol.js';
 import { sleep } from '../../../util/async.js';
-import type BleUartDeviceTransport from '../../transport/bleDeviceTransport.js';
+import type DeviceReadableTransport from '../../transport/deviceReadableTransport.js';
 import { HALF_FACTOR, MIN_AS_SECONDS, SECOND_AS_MILLISECONDS } from '../../../util/numbers.js';
 import { hasExactLength } from '../../../util/typeUtils.js';
 import { BYTE_MAX } from '../../../util/numbers.js';
@@ -52,12 +52,9 @@ export default class AiroticDeviceLogic implements DeviceLogic<AiroticAttributes
 
     private closed = false;
 
-    /**
-     * @param manufacturerData of the BLE advertisement, has the current colors
-     */
-    public constructor(
+    private constructor(
         messageResponseHandler: MessageResponseHandler<AiroticProtocol>,
-        transport: Pick<BleUartDeviceTransport, 'onReceive'>,
+        transport: DeviceReadableTransport,
         manufacturerData: Buffer | undefined,
         events: AiroticEventEmitter,
         logger: Logger,
@@ -70,17 +67,21 @@ export default class AiroticDeviceLogic implements DeviceLogic<AiroticAttributes
         transport.onReceive(data => this.onReceiveTransportData(data));
     }
 
-    public async probe(): Promise<boolean> {
-        try {
-            const answer = await this.messageResponseHandler.send(AiroticProtocol.createHelloMessage(), HANDSHAKE_TIMEOUT_MS);
-            this.logger.debug(`Received handshake answer: ${answer}`);
+    /**
+     * @param manufacturerData of the BLE advertisement, has the current colors
+     * @throws if the bottle doesn't answer the handshake
+     */
+    public static async create(
+        messageResponseHandler: MessageResponseHandler<AiroticProtocol>,
+        transport: DeviceReadableTransport,
+        manufacturerData: Buffer | undefined,
+        events: AiroticEventEmitter,
+        logger: Logger,
+    ): Promise<AiroticDeviceLogic> {
+        const answer = await messageResponseHandler.send(AiroticProtocol.createHelloMessage(), HANDSHAKE_TIMEOUT_MS);
+        logger.debug(`Received handshake answer: ${answer}`);
 
-            return true;
-        } catch (e: unknown) {
-            this.logger.info(`Handshake failed: ${e instanceof Error ? e.message : String(e)}`);
-
-            return false;
-        }
+        return new AiroticDeviceLogic(messageResponseHandler, transport, manufacturerData, events, logger);
     }
 
     public getAttributes(): DeviceAttributes<AiroticAttributesSchema> {
