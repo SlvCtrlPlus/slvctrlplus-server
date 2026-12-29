@@ -42,7 +42,7 @@ const patternAttributeProperties = (menuItems: (MinMaxMenuItem | MultiChoiceMenu
 
 /**
  * A plain boolean in every state, as a pattern can be started while stopped and the other way round.
- * Typed as the value of the state, so updates mixing `patternStarted: false` with started-only attributes don't compile.
+ * Typed as the value of the state, so the values of the states can be told apart by it.
  */
 const patternStartedProperty = <T extends boolean>(): TUnsafe<T> => Type.Unsafe<T>(boolProperty({ label: 'Pattern Started' }));
 
@@ -127,7 +127,7 @@ export const zc95AttributesSchemaWithPowerLimits = (
 }, { additionalProperties: false });
 
 /** The started states — may or may not have powerChannels. */
-export type Zc95StartedAttributes = Extract<Zc95AttributeValues, { patternAttributes: unknown }>;
+export type Zc95StartedAttributeValues = Extract<Zc95AttributeValues, { patternAttributes: unknown }>;
 
 /** Started with powerChannels present (after first PowerStatus message). */
-export type Zc95StartedWithPowerAttributes = Extract<Zc95StartedAttributes, { powerChannels: Record<string, number> }>;
+export type Zc95StartedWithPowerAttributeValues = Extract<Zc95StartedAttributeValues, { powerChannels: Record<string, number> }>;

@@ -50,7 +50,7 @@ describe('ButtplugIoDeviceLogic', () => {
             SensorReadCmd: [sensor(SensorType.Battery, 0, [0, 100]), sensor(SensorType.Pressure, 1)],
         }), new EventEmitter(), mock<Logger>());
 
-        const { schema, values } = logic.getState();
+        const { schema, values } = logic.getAttributes();
 
         expect(logic.info).toStrictEqual({ deviceModel: 'device model' });
         expect(values).toStrictEqual({ 'Vibrate-0': 0, 'Rotate-1': false, 'Battery-0': 0, 'Pressure-1': 0 });

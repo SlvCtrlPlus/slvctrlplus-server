@@ -10,7 +10,7 @@ import type JsonSchemaValidatorFactory from '../schemaValidation/JsonSchemaValid
 import type JsonSchemaValidator from '../schemaValidation/JsonSchemaValidator.js';
 import { SequentialTaskQueue } from '@timesplinter/sequential-task-queue';
 import DeviceClosedError from './deviceClosedError.js';
-import type { AnyDeviceLogic, DeviceAttributeValues, DeviceLogicState, DeviceNotification, DeviceNotifications } from './logic/deviceLogic.js';
+import type { AnyDeviceLogic, DeviceAttributeValues, DeviceAttributes, DeviceNotification, DeviceNotifications } from './logic/deviceLogic.js';
 import type DeviceReadableTransport from './transport/deviceReadableTransport.js';
 import type { TransportInfo } from './transport/deviceReadableTransport.js';
 import { logError } from '../util/error.js';
@@ -19,11 +19,11 @@ import { normalizeError } from '../util/typeUtils.js';
 /** What a device needs of its transport: closing one of them closes the other, its info is serialized. */
 export type ManagedTransport = Pick<DeviceReadableTransport, 'onClose' | 'close' | 'getInfo' | 'onInfoChange'>;
 
-/** An update as sent by a client, not checked against the schema of the device yet. */
-export type AnyDeviceUpdate = DeviceAttributeValues;
+/** An update as sent by a client: the attributes to change, not checked against the schema of the device yet. */
+export type DeviceUpdate = Record<string, unknown>;
 
 /** Whether an update received from a client has the shape of an update: an object of attribute values. */
-export const isAnyDeviceUpdate = (value: unknown): value is AnyDeviceUpdate =>
+export const isDeviceUpdate = (value: unknown): value is DeviceUpdate =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** `invalid`: nothing was sent for the attribute. `failed`: the device couldn't apply it. */
@@ -58,7 +58,8 @@ type DeviceEventMap = {
     [DeviceEvent.deviceNotification]: [device: Device, notification: AnyDeviceNotification];
 };
 
-export type DeviceInfo = {
+/** How the server knows and lists the device. */
+export type DeviceRegistrationInfo = {
     deviceId: DeviceId;
     deviceName: string;
     provider: string;
@@ -96,7 +97,7 @@ export default class Device {
 
     /** The JSON Schema of the current attributes (shape, validation, metadata) and their values. */
     @Expose()
-    protected attributes: DeviceLogicState;
+    protected attributes: DeviceAttributes;
 
     private readonly logic: AnyDeviceLogic;
 
@@ -120,25 +121,25 @@ export default class Device {
     private readonly eventEmitter: EventEmitter;
 
     public constructor(
-        deviceInfo: DeviceInfo,
+        registrationInfo: DeviceRegistrationInfo,
         logic: AnyDeviceLogic,
         validatorFactory: JsonSchemaValidatorFactory,
         eventEmitter: EventEmitter,
         logger: Logger,
         transport?: ManagedTransport,
     ) {
-        const { schema, values } = logic.getState();
+        const { schema, values } = logic.getAttributes();
 
-        this.deviceId = deviceInfo.deviceId;
-        this.deviceName = deviceInfo.deviceName;
-        this.provider = deviceInfo.provider;
-        this.connectedSince = deviceInfo.connectedSince;
+        this.deviceId = registrationInfo.deviceId;
+        this.deviceName = registrationInfo.deviceName;
+        this.provider = registrationInfo.provider;
+        this.connectedSince = registrationInfo.connectedSince;
         this.logic = logic;
         this.attributes = { schema, values: structuredClone(values) };
         this.validatorFactory = validatorFactory;
         this.validator = validatorFactory.create(schema);
         this.eventEmitter = eventEmitter;
-        this.logger = logger.child({ name: `${Device.name}.${deviceInfo.deviceId}` });
+        this.logger = logger.child({ name: `${Device.name}.${registrationInfo.deviceId}` });
         this.state = DeviceState.ready;
         this.transport = transport;
         this.warnIfDataInvalid();
@@ -206,7 +207,7 @@ export default class Device {
      * `failed`, nothing sent. In the error state, all attributes → error `failed`, nothing sent.
      * @throws DeviceClosedError if the device is closing or closed when the update's turn comes.
      */
-    public async updateDeviceData(update: AnyDeviceUpdate): Promise<DeviceUpdateResult> {
+    public async updateDeviceData(update: DeviceUpdate): Promise<DeviceUpdateResult> {
         return this.operationQueue.push(async () => this.performUpdate(update));
     }
 
@@ -242,7 +243,7 @@ export default class Device {
     }
 
     private listenToLogic(): void {
-        this.logic.events?.on('change', () => this.enqueueChange());
+        this.logic.events?.on('attributesChanged', () => this.enqueueChange());
         this.logic.events?.on('failure', reason => this.enqueueChange(() => {
             this.takeError(reason);
         }));
@@ -309,12 +310,13 @@ export default class Device {
         }
     }
 
-    private async performUpdate(update: AnyDeviceUpdate): Promise<DeviceUpdateResult> {
+    private async performUpdate(update: DeviceUpdate): Promise<DeviceUpdateResult> {
         if (this.isClosingOrClosed) {
             throw new DeviceClosedError('Cannot update device as it is closed or closing');
         }
 
-        const values = new Map(Object.entries(update).filter(([, value]) => value !== undefined));
+        // the attributes not handled yet, what's left after all handlers ran can't be written; `undefined` counts as not sent
+        const pending = new Map(Object.entries(update).filter(([, value]) => value !== undefined));
         const applied: string[] = [];
         const errors: DeviceUpdateError[] = [];
 
@@ -324,7 +326,7 @@ export default class Device {
             return {
                 values: this.getDeviceData(),
                 applied,
-                errors: [...values.keys()].map(key => ({ path: `/${key}`, reason: 'failed', message })),
+                errors: [...pending.keys()].map(key => ({ path: `/${key}`, reason: 'failed', message })),
             };
         }
 
@@ -332,13 +334,13 @@ export default class Device {
 
         try {
             for (const [key, handler] of Object.entries(this.logic.updateHandlers())) {
-                const value = values.get(key);
+                const value = pending.get(key);
 
                 if (value === undefined) {
                     continue;
                 }
 
-                values.delete(key);
+                pending.delete(key);
 
                 const path = `/${key}`;
 
@@ -369,10 +371,15 @@ export default class Device {
             }
         }
 
-        for (const [key, value] of values) {
-            const invalid = this.checkAttribute(key, value);
+        // no handler, so none of them can be written: only find out why
+        for (const [key, value] of pending) {
+            const reasons = this.checkAttribute(key, value);
 
-            errors.push(...(invalid.length > 0 ? invalid : [{ path: `/${key}`, reason: 'invalid' as const, message: 'can not be written' }]));
+            if (reasons.length === 0) {
+                reasons.push({ path: `/${key}`, reason: 'invalid', message: 'can not be written' });
+            }
+
+            errors.push(...reasons);
         }
 
         this.updateLastRefresh();
@@ -462,7 +469,7 @@ export default class Device {
      * The values are what the device reported, so they're taken also if they don't match the schema, with a warning.
      */
     private takeLogicState(): void {
-        const { schema, values } = this.logic.getState();
+        const { schema, values } = this.logic.getAttributes();
 
         this.attributes.values = structuredClone(values);
 

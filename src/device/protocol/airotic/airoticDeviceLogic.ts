@@ -1,4 +1,4 @@
-import type { DeviceLogic, DeviceLogicEventEmitter, DeviceLogicState, UpdateHandlers } from '../../logic/deviceLogic.js';
+import type { DeviceLogic, DeviceLogicEventEmitter, DeviceAttributes, UpdateHandlers } from '../../logic/deviceLogic.js';
 import type Logger from '../../../logging/Logger.js';
 import type MessageResponseHandler from '../messageResponseHandler.js';
 import AiroticProtocol from './airoticProtocol.js';
@@ -30,9 +30,6 @@ export type AiroticDeviceNotifications = {
 
 type AiroticEventEmitter = DeviceLogicEventEmitter<AiroticDeviceNotifications>;
 
-/** Read-only for clients, but the logic sets them. */
-type AiroticValues = { -readonly [K in keyof AiroticAttributeValues]: AiroticAttributeValues[K] };
-
 export default class AiroticDeviceLogic implements DeviceLogic<AiroticAttributesSchema, AiroticDeviceNotifications>
 {
     private static readonly BREATHS_MIN_SAMPLE_COUNT = 2;
@@ -47,9 +44,7 @@ export default class AiroticDeviceLogic implements DeviceLogic<AiroticAttributes
 
     private readonly logger: Logger;
 
-    private readonly schema = airoticAttributesSchema();
-
-    private readonly values: AiroticValues;
+    private readonly attributes: DeviceAttributes<AiroticAttributesSchema>;
 
     private readonly breathTimestamps: number[] = [];
 
@@ -70,7 +65,7 @@ export default class AiroticDeviceLogic implements DeviceLogic<AiroticAttributes
         this.messageResponseHandler = messageResponseHandler;
         this.events = events;
         this.logger = logger;
-        this.values = AiroticDeviceLogic.parseAdvertisedColors(manufacturerData);
+        this.attributes = { schema: airoticAttributesSchema(), values: AiroticDeviceLogic.parseAdvertisedColors(manufacturerData) };
 
         transport.onReceive(data => this.onReceiveTransportData(data));
     }
@@ -88,19 +83,19 @@ export default class AiroticDeviceLogic implements DeviceLogic<AiroticAttributes
         }
     }
 
-    public getState(): DeviceLogicState<AiroticAttributesSchema> {
-        return { schema: this.schema, values: this.values };
+    public getAttributes(): DeviceAttributes<AiroticAttributesSchema> {
+        return this.attributes;
     }
 
     public updateHandlers(): UpdateHandlers<AiroticAttributesSchema> {
         return {
             restColor: async (color): Promise<void> => {
                 await this.sendColor(AiroticProtocol.createSelectRestColorMessage(), color);
-                this.values.restColor = color;
+                this.attributes.values.restColor = color;
             },
             breathInColor: async (color): Promise<void> => {
                 await this.sendColor(AiroticProtocol.createSelectBreathInColorMessage(), color);
-                this.values.breathInColor = color;
+                this.attributes.values.breathInColor = color;
             },
             resetColors: async (resetColors): Promise<void> => {
                 if (!resetColors) {
@@ -108,8 +103,8 @@ export default class AiroticDeviceLogic implements DeviceLogic<AiroticAttributes
                 }
 
                 await this.messageResponseHandler.send(AiroticProtocol.createResetColorsMessage());
-                this.values.restColor = DEFAULT_REST_COLOR;
-                this.values.breathInColor = DEFAULT_BREATH_IN_COLOR;
+                this.attributes.values.restColor = DEFAULT_REST_COLOR;
+                this.attributes.values.breathInColor = DEFAULT_BREATH_IN_COLOR;
             },
             reboot: async (reboot): Promise<void> => {
                 if (!reboot) {
@@ -162,7 +157,7 @@ export default class AiroticDeviceLogic implements DeviceLogic<AiroticAttributes
         if (dataStr === '*B' && !this.closed) {
             this.resetBreathTimeout();
             this.recordBreath(Date.now());
-            this.events.emit('change');
+            this.events.emit('attributesChanged');
         }
     }
 
@@ -179,9 +174,9 @@ export default class AiroticDeviceLogic implements DeviceLogic<AiroticAttributes
         this.breathTimeoutHandle = setTimeout(() => {
             this.breathTimeoutHandle = null;
             this.breathTimestamps.length = 0;
-            delete this.values.breathsPerMin;
-            delete this.values.bpmTrend;
-            this.events.emit('change');
+            delete this.attributes.values.breathsPerMin;
+            delete this.attributes.values.bpmTrend;
+            this.events.emit('attributesChanged');
         }, BREATH_TIMEOUT_MS);
     }
 
@@ -212,8 +207,8 @@ export default class AiroticDeviceLogic implements DeviceLogic<AiroticAttributes
 
         const bpm = Math.round(((MIN_AS_SECONDS * SECOND_AS_MILLISECONDS * n) / windowMs) * 10) / 10;
 
-        this.values.breathsPerMin = bpm;
-        this.values.bpmTrend = this.recalculateBpmTrend();
+        this.attributes.values.breathsPerMin = bpm;
+        this.attributes.values.bpmTrend = this.recalculateBpmTrend();
     }
 
     private recalculateBpmTrend(): BpmTrend | undefined {
@@ -281,7 +276,7 @@ export default class AiroticDeviceLogic implements DeviceLogic<AiroticAttributes
      * initial rest/breath-in colors can be reflected without needing a UART round-trip.
      * Byte layout (0-indexed): 3 = colorStart.h, 4 = colorStart.s, 5 = colorTarget.h, 6 = colorTarget.s
      */
-    private static parseAdvertisedColors(manufacturerData: Buffer | undefined): AiroticValues {
+    private static parseAdvertisedColors(manufacturerData: Buffer | undefined): AiroticAttributeValues {
         const minManufacutrerDataLength = 7;
 
         if (undefined === manufacturerData || manufacturerData.length < minManufacutrerDataLength) {

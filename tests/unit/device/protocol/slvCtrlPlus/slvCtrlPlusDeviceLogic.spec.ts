@@ -62,7 +62,7 @@ describe('SlvCtrlPlusDeviceLogic', () => {
             await expect(logic.probe()).resolves.toBe(true);
 
             expect(logic.info).toStrictEqual({ deviceModel: 'et312', fwVersion: 10000, protocolVersion: 10001 });
-            expect(logic.getState().schema.properties).toHaveProperty('level.maximum', 99);
+            expect(logic.getAttributes().schema.properties).toHaveProperty('level.maximum', 99);
         });
 
         it('speaks the legacy protocol with a device introducing itself in its format', async () => {
@@ -75,7 +75,7 @@ describe('SlvCtrlPlusDeviceLogic', () => {
             await logic.probe();
 
             expect(logic.info).toStrictEqual({ deviceModel: 'et312', fwVersion: 10000, protocolVersion: 10000 });
-            expect(logic.getState().schema.properties).toHaveProperty('level.maximum', 99);
+            expect(logic.getAttributes().schema.properties).toHaveProperty('level.maximum', 99);
         });
 
         it('tries the handshake again when it is not answered', async () => {

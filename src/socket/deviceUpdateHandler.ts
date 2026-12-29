@@ -1,10 +1,11 @@
 import type ConnectedDeviceRepository from '../repository/connectedDeviceRepository.js';
 import type DeviceUpdaterInterface from '../device/updater/deviceUpdaterInterface.js';
-import type { DeviceUpdateAck, DeviceUpdateData } from './types.js';
+import type { DeviceUpdateAck } from './types.js';
+import type { DeviceId } from '../device/deviceId.js';
 import type Logger from '../logging/Logger.js';
 import { logError } from '../util/error.js';
 import { normalizeError } from '../util/typeUtils.js';
-import { isAnyDeviceUpdate } from '../device/device.js';
+import { isDeviceUpdate } from '../device/device.js';
 import DeviceClosedError from '../device/deviceClosedError.js';
 
 export default class DeviceUpdateHandler
@@ -29,7 +30,7 @@ export default class DeviceUpdateHandler
     public async handle(message: unknown, clientAck?: unknown): Promise<void> {
         const ack = DeviceUpdateHandler.isAck(clientAck) ? clientAck : undefined;
 
-        if (!DeviceUpdateHandler.isDeviceUpdateData(message)) {
+        if (!DeviceUpdateHandler.isDeviceUpdateMessage(message)) {
             ack?.({ error: 'The message must contain a deviceId and data' });
             return;
         }
@@ -42,9 +43,7 @@ export default class DeviceUpdateHandler
             return;
         }
 
-        const update: unknown = message.data;
-
-        if (!isAnyDeviceUpdate(update)) {
+        if (!isDeviceUpdate(message.data)) {
             ack?.({ error: 'The update must be an object of attribute values' });
             return;
         }
@@ -52,7 +51,7 @@ export default class DeviceUpdateHandler
         let response: DeviceUpdateAck;
 
         try {
-            response = await this.deviceUpdater.update(device, update);
+            response = await this.deviceUpdater.update(device, message.data);
         } catch (err: unknown) {
             // expected while the device disconnects
             if (!(err instanceof DeviceClosedError)) {
@@ -65,11 +64,12 @@ export default class DeviceUpdateHandler
         ack?.(response);
     }
 
+    /** Enough to check: clients can only send data, so a function is always the one of Socket.IO, which takes any response. */
     private static isAck(ack: unknown): ack is (response: DeviceUpdateAck) => void {
         return typeof ack === 'function';
     }
 
-    private static isDeviceUpdateData(message: unknown): message is DeviceUpdateData {
+    private static isDeviceUpdateMessage(message: unknown): message is { deviceId: DeviceId, data: unknown } {
         return typeof message === 'object' && message !== null
             && 'deviceId' in message && typeof message.deviceId === 'string'
             && 'data' in message;

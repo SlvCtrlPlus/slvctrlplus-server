@@ -1,5 +1,5 @@
 import { Type } from '@sinclair/typebox';
-import type { DeviceLogic, DeviceLogicEventEmitter, DeviceLogicState, UpdateHandlers } from '../../../logic/deviceLogic.js';
+import type { DeviceLogic, DeviceLogicEventEmitter, DeviceAttributes, UpdateHandlers } from '../../../logic/deviceLogic.js';
 import type { RandomGeneratorVirtualDeviceConfig } from './randomGeneratorVirtualDeviceConfig.js';
 import { intProperty, rangeProperty, readOnlyProperty } from '../../../attribute/attributeSchema.js';
 import { VIRTUAL_DEVICE_FIRMWARE_VERSION, VIRTUAL_DEVICE_TYPE } from '../virtualDeviceInfo.js';
@@ -45,13 +45,13 @@ export default class RandomGeneratorVirtualDeviceLogic implements DeviceLogic<Ra
     public async probe(): Promise<boolean> {
         this.interval = setInterval(() => {
             this.value = this.nextNumber(this.value);
-            this.events.emit('change');
+            this.events.emit('attributesChanged');
         }, RandomGeneratorVirtualDeviceLogic.INTERVAL_MS);
 
         return Promise.resolve(true);
     }
 
-    public getState(): DeviceLogicState<RandomGeneratorAttributesSchema> {
+    public getAttributes(): DeviceAttributes<RandomGeneratorAttributesSchema> {
         return { schema: this.schema, values: { value: this.value } };
     }
 

@@ -1,5 +1,5 @@
 import type { TObject } from '@sinclair/typebox';
-import type { DeviceLogic, DeviceLogicState, UpdateHandlers } from '../../logic/deviceLogic.js';
+import type { DeviceLogic, DeviceAttributes, UpdateHandlers } from '../../logic/deviceLogic.js';
 import type DeviceTransport from '../../transport/deviceBidirectionalTransport.js';
 import type Logger from '../../../logging/Logger.js';
 import { normalizeError } from '../../../util/typeUtils.js';
@@ -19,7 +19,7 @@ type SlvCtrlPlusDeviceInfo = {
 type ProbedDevice = {
     protocol: SlvCtrlProtocol;
     info: SlvCtrlPlusDeviceInfo;
-    state: DeviceLogicState;
+    state: DeviceAttributes;
 };
 
 /** Its attributes are described by the device, so the schema is only known at runtime. */
@@ -59,13 +59,13 @@ export default class SlvCtrlPlusDeviceLogic implements DeviceLogic
         return true;
     }
 
-    public getState(): DeviceLogicState {
+    public getAttributes(): DeviceAttributes {
         return this.getProbedDevice().state;
     }
 
     /** One handler per writable attribute of the schema. */
     public updateHandlers(): UpdateHandlers<TObject> {
-        return Object.fromEntries(Object.entries(this.getState().schema.properties)
+        return Object.fromEntries(Object.entries(this.getAttributes().schema.properties)
             .filter(([, property]) => property.readOnly !== true)
             .map(([key]) => [key, async (value: unknown): Promise<void> => this.setAttribute(key, value)]));
     }
@@ -192,7 +192,7 @@ export default class SlvCtrlPlusDeviceLogic implements DeviceLogic
     }
 
     private storeResponseValue(key: string, raw: string): void {
-        const { values } = this.getState();
+        const { values } = this.getAttributes();
         const value = this.parseResponseValue(key, raw);
 
         if (undefined === value) {
@@ -209,7 +209,7 @@ export default class SlvCtrlPlusDeviceLogic implements DeviceLogic
      * Returns undefined if the value doesn't match the expected type.
      */
     private parseResponseValue(key: string, raw: string): unknown {
-        const type: unknown = this.getState().schema.properties[key]?.type;
+        const type: unknown = this.getAttributes().schema.properties[key]?.type;
         const num = Number(raw);
         const isNumber = '' !== raw && !Number.isNaN(num);
 

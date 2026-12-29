@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { mock, MockProxy } from 'vitest-mock-extended';
 import { EventEmitter } from 'events';
 import Zc95DeviceLogic from '../../../../../src/device/protocol/zc95/zc95DeviceLogic.js';
-import Device, { isAnyDeviceUpdate } from '../../../../../src/device/device.js';
+import Device, { isDeviceUpdate } from '../../../../../src/device/device.js';
 import type { MinMaxMenuItem, MultiChoiceMenuItem } from '../../../../../src/device/protocol/zc95/zc95MessageFactory.js';
 import Zc95Protocol, { MsgAndResponseIdentifier, MsgResponse } from '../../../../../src/device/protocol/zc95/zc95Protocol.js';
 import DeviceBidirectionalTransport from '../../../../../src/device/transport/deviceBidirectionalTransport.js';
@@ -17,7 +17,7 @@ import Zc95MessageFactory, {
 import { DeviceId } from '../../../../../src/device/deviceId.js';
 import Logger from '../../../../../src/logging/Logger.js';
 import assert from 'assert';
-import type { Zc95AttributeValues, Zc95PowerChannels, Zc95StartedWithPowerAttributes } from '../../../../../src/device/protocol/zc95/zc95AttributesSchema.js';
+import type { Zc95AttributeValues, Zc95PowerChannels, Zc95StartedWithPowerAttributeValues } from '../../../../../src/device/protocol/zc95/zc95AttributesSchema.js';
 import { createValidatorFactory } from '../../../schemaValidation/createValidatorFactory.js';
 
 describe('Zc95DeviceLogic', () => {
@@ -48,7 +48,7 @@ describe('Zc95DeviceLogic', () => {
         }
     }
 
-    function hasPowerChannels(attributes: Zc95AttributeValues): attributes is Zc95StartedWithPowerAttributes {
+    function hasPowerChannels(attributes: Zc95AttributeValues): attributes is Zc95StartedWithPowerAttributeValues {
         return 'powerChannels' in attributes;
     }
 
@@ -88,7 +88,7 @@ describe('Zc95DeviceLogic', () => {
             await flushQueue();
         }
 
-        expect(logic.getState().values).toStrictEqual(attributes);
+        expect(logic.getAttributes().values).toStrictEqual(attributes);
 
         for (const fn of [
             mockMsgHandler.send, mockMsgFactory.createGetPatternDetails, mockMsgFactory.createPatternStart, mockMsgFactory.createPatternStop,
@@ -627,7 +627,7 @@ describe('Zc95DeviceLogic', () => {
             it('reports a __proto__ key from client JSON as unknown without sending anything', async () => {
                 const device = await createStartedDevice();
                 const update: unknown = JSON.parse('{"patternAttributes":{"__proto__":{}}}');
-                assert(isAnyDeviceUpdate(update));
+                assert(isDeviceUpdate(update));
 
                 const result = await device.updateDeviceData(update);
 

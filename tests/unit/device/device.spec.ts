@@ -102,17 +102,17 @@ class SchemaTestDevice extends Device {
 
     /** Changes the data of the logic. */
     public store(key: string, value: unknown): void {
-        this.testLogic.state.values[key] = value;
+        this.testLogic.attributes.values[key] = value;
     }
 
     /** Changes the schema of the logic. */
     public switchSchema(schema: TObject): void {
-        this.testLogic.state.schema = schema;
+        this.testLogic.attributes.schema = schema;
     }
 
     /** Lets the logic report a change, like after a message of the hardware. */
     public reportChange(): void {
-        this.testLogic.events.emit('change');
+        this.testLogic.events.emit('attributesChanged');
     }
 }
 
@@ -320,7 +320,7 @@ describe('Device', () => {
                 if (mode === 2) {
                     device.store('pwm', 50);
                 } else {
-                    delete device.testLogic.state.values.pwm;
+                    delete device.testLogic.attributes.values.pwm;
                 }
 
                 device.switchSchema(mode === 2 ? withPwm : withoutPwm);
@@ -486,7 +486,7 @@ describe('Device', () => {
 
         it('log an error if they can not be taken, following ones still are', async () => {
             const device = new SchemaTestDevice(schema, { level: 1, battery: 50 });
-            vi.spyOn(device.testLogic, 'getState').mockImplementationOnce(() => { throw new Error('broken state'); });
+            vi.spyOn(device.testLogic, 'getAttributes').mockImplementationOnce(() => { throw new Error('broken state'); });
 
             device.reportChange();
             device.store('level', 3);

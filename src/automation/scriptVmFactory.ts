@@ -3,7 +3,7 @@ import { EventEmitter } from 'events';
 import { transform } from 'sucrase';
 import type DeviceRepositoryInterface from '../repository/deviceRepositoryInterface.js';
 import type Device from '../device/device.js';
-import { isAnyDeviceUpdate } from '../device/device.js';
+import { isDeviceUpdate } from '../device/device.js';
 import type Logger from '../logging/Logger.js';
 import type { ScriptVmSignalEvents } from './scriptVm.js';
 import ScriptVm, { LIFECYCLE_START } from './scriptVm.js';
@@ -242,7 +242,7 @@ export default class ScriptVmFactory
             await jail.set(VM_REF_UPDATE_DEVICE_DATA, new ivm.Reference(async (deviceId: DeviceId, update: unknown): Promise<string> => {
                 const dev = this.deviceRepository.getById(deviceId);
                 if (dev === null) return JSON.stringify({ error: `Device not found: ${deviceId}` });
-                if (!isAnyDeviceUpdate(update)) return JSON.stringify({ error: 'The update must be an object of attribute values' });
+                if (!isDeviceUpdate(update)) return JSON.stringify({ error: 'The update must be an object of attribute values' });
 
                 try {
                     return JSON.stringify({ result: await dev.updateDeviceData(update) });

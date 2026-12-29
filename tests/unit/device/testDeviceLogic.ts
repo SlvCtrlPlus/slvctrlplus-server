@@ -1,7 +1,7 @@
 import { EventEmitter } from 'events';
 import { vi } from 'vitest';
 import type { TObject } from '@sinclair/typebox';
-import type { AnyDeviceLogic, DeviceAttributeValues, DeviceLogicEventEmitter, DeviceLogicState, DeviceNotifications } from '../../../src/device/logic/deviceLogic.js';
+import type { AnyDeviceLogic, DeviceAttributeValues, DeviceLogicEventEmitter, DeviceAttributes, DeviceNotifications } from '../../../src/device/logic/deviceLogic.js';
 
 type Handler = (value: unknown) => Promise<void>;
 
@@ -13,7 +13,7 @@ export default class TestDeviceLogic implements AnyDeviceLogic {
 
     public readonly events: DeviceLogicEventEmitter<DeviceNotifications> = new EventEmitter();
 
-    public state: DeviceLogicState;
+    public attributes: DeviceAttributes;
 
     public readonly handlers: Record<string, Handler> = {};
 
@@ -22,15 +22,15 @@ export default class TestDeviceLogic implements AnyDeviceLogic {
     public readonly close = vi.fn<() => Promise<void>>(async () => Promise.resolve());
 
     public constructor(schema: TObject, values: DeviceAttributeValues) {
-        this.state = { schema, values };
+        this.attributes = { schema, values };
     }
 
     public async probe(): Promise<boolean> {
         return Promise.resolve(true);
     }
 
-    public getState(): DeviceLogicState {
-        return this.state;
+    public getAttributes(): DeviceAttributes {
+        return this.attributes;
     }
 
     public updateHandlers(): Record<string, Handler> {

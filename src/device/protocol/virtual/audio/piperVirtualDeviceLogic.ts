@@ -2,7 +2,7 @@ import type { ChildProcessByStdio } from 'node:child_process';
 import Speaker from 'speaker';
 import fs from 'fs';
 import type { Readable, Writable } from 'stream';
-import type { DeviceLogic, DeviceLogicState, UpdateHandlers } from '../../../logic/deviceLogic.js';
+import type { DeviceLogic, DeviceAttributes, UpdateHandlers } from '../../../logic/deviceLogic.js';
 import type Logger from '../../../../logging/Logger.js';
 import { spawnProcess } from '../../../../util/process.js';
 import type { PiperVirtualDeviceConfig } from './piperVirtualDeviceConfig.js';
@@ -67,7 +67,7 @@ export default class PiperVirtualDeviceLogic implements DeviceLogic<PiperAttribu
         return true;
     }
 
-    public getState(): DeviceLogicState<PiperAttributesSchema> {
+    public getAttributes(): DeviceAttributes<PiperAttributesSchema> {
         return { schema: this.schema, values: { queuing: this.queuing } };
     }
 
@@ -79,7 +79,7 @@ export default class PiperVirtualDeviceLogic implements DeviceLogic<PiperAttribu
 
                 return Promise.resolve();
             },
-            // text is write-only: it's queued, not part of the state
+            // text is write-only: it's queued, not part of the values
             text: async (text): Promise<void> => {
                 if (undefined === this.piperProcess) {
                     throw new Error('Piper is not running');

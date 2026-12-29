@@ -3,7 +3,7 @@ import BaseError from 'modern-errors';
 import type ControllerInterface from './controllerInterface.js';
 import type ConnectedDeviceRepository from '../repository/connectedDeviceRepository.js';
 import type DeviceUpdaterInterface from '../device/updater/deviceUpdaterInterface.js';
-import { isAnyDeviceUpdate } from '../device/device.js';
+import { isDeviceUpdate } from '../device/device.js';
 import type { DeviceId } from '../device/deviceId.js';
 import { StatusCodes } from 'http-status-codes';
 import DeviceClosedError from '../device/deviceClosedError.js';
@@ -32,7 +32,7 @@ export default class PatchDeviceController implements ControllerInterface
             return;
         }
 
-        if (!isAnyDeviceUpdate(req.body)) {
+        if (!isDeviceUpdate(req.body)) {
             res.status(StatusCodes.BAD_REQUEST).send('The update must be an object of attribute values');
             return;
         }

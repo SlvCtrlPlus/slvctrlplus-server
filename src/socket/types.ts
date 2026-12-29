@@ -1,5 +1,5 @@
 import type { Server } from 'socket.io';
-import type { AnyDeviceUpdate, DeviceUpdateResult, AnyDeviceNotification } from '../device/device.js';
+import type { DeviceUpdate, DeviceUpdateResult, AnyDeviceNotification } from '../device/device.js';
 import type WebSocketEvent from '../device/webSocketEvent.js';
 import type SettingsEventType from '../settings/settingsEventType.js';
 import type AutomationEventType from '../automation/automationEventType.js';
@@ -8,7 +8,7 @@ import type { SerializedDevice } from '../device/serializedTypes.js';
 import type { SerializedSettings } from '../settings/serializedTypes.js';
 import type { DeviceId } from '../device/deviceId.js';
 
-export type DeviceUpdateData = { deviceId: DeviceId, data: AnyDeviceUpdate };
+type DeviceUpdateData = { deviceId: DeviceId, data: DeviceUpdate };
 
 /** The result of the update, or why it couldn't be processed at all. */
 export type DeviceUpdateAck = DeviceUpdateResult | { error: string };

@@ -1,6 +1,6 @@
 import type { EventEmitter } from 'events';
 import type { Static, TObject, TReadonly, TSchema } from '@sinclair/typebox';
-import type { JsonObject } from '../../types.js';
+import type { JsonObject, Mutable } from '../../types.js';
 
 /** Attribute values of a device, keyed by attribute name. */
 export type DeviceAttributeValues = Record<string, unknown>;
@@ -37,11 +37,14 @@ type NoDeviceNotifications = Record<never, never>;
 export type DeviceNotification<TNotifications extends DeviceNotifications> =
     { [K in keyof TNotifications & string]: { type: K, data: TNotifications[K] } }[keyof TNotifications & string];
 
-/** The attribute schema of the device's current state and the values matching it. */
-export type DeviceLogicState<S extends TObject = TObject> = { schema: S, values: Static<S> };
+/**
+ * The attributes a device has right now: their schema and the values matching it. The values are writable here, as the logic
+ * sets them. What's read-only for clients is in the schema.
+ */
+export type DeviceAttributes<S extends TObject = TObject> = { schema: S, values: Mutable<Static<S>> };
 
-/** Facts about the device, e.g. reported during `probe`. */
-type DeviceLogicInfo = {
+/** What the device is, e.g. reported during `probe`. */
+type DeviceInfo = {
     deviceModel?: string;
     fwVersion?: string | number;
     protocolVersion?: number;
@@ -49,8 +52,12 @@ type DeviceLogicInfo = {
 
 /** What a logic tells the core device without being asked. */
 type DeviceLogicEventMap<TNotifications extends DeviceNotifications = NoDeviceNotifications> = {
-    /** The state changed without a call of the device, e.g. the hardware sent a message. The device takes it with `getState`. */
-    change: [];
+    /**
+     * The values or the schema of the attributes changed without a call of the device, e.g. the hardware sent a message
+     * or a timer ran. The device then reads both with `getAttributes`.
+     * Not needed in update handlers and `poll`: the device reads them after each of them anyway.
+     */
+    attributesChanged: [];
     /** The device failed (`reason`) or recovered (`undefined`). */
     failure: [reason: string | undefined];
     notification: [notification: DeviceNotification<TNotifications>];
@@ -62,20 +69,20 @@ export type DeviceLogicEventEmitter<TNotifications extends DeviceNotifications =
     EventEmitter<DeviceLogicEventMap<TNotifications>>;
 
 /**
- * Talks to one device and owns the values and schema of its attributes. The core device calls it one call at a time and takes its
- * state after each handler and poll.
+ * Talks to one device and owns the values and schema of its attributes. The core device calls it one call at a time and reads its
+ * attributes after each handler and poll.
  */
 export type DeviceLogic<S extends TObject = TObject, TNotifications extends DeviceNotifications = NoDeviceNotifications> = {
     /** Identifies the protocol, e.g. `zc95`. */
     readonly type: string;
-    readonly info: DeviceLogicInfo;
+    readonly info: DeviceInfo;
     /** Only needed by logics telling the device something without being asked, see `DeviceLogicEventMap`. */
     readonly events?: DeviceLogicEventEmitter<TNotifications>;
-    /** How often the device calls `poll` (if there is one) and takes the state afterwards, in ms. */
+    /** How often the device calls `poll` (if there is one) and reads the attributes afterwards, in ms. */
     readonly pollInterval?: number;
     /** Checks it's the expected device (handshake). Called once, before the device exists. */
     probe: () => Promise<boolean>;
-    getState: () => DeviceLogicState<S>;
+    getAttributes: () => DeviceAttributes<S>;
     /**
      * One handler per writable attribute, run in this order when an update has several of them. A handler sends
      * the value to the device and throws if it couldn't be applied.

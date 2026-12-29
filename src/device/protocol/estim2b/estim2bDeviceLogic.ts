@@ -1,4 +1,4 @@
-import type { DeviceLogic, DeviceLogicState, UpdateHandlers } from '../../logic/deviceLogic.js';
+import type { DeviceLogic, DeviceAttributes, UpdateHandlers } from '../../logic/deviceLogic.js';
 import type { Estim2bCommand, EStim2bStatus } from './estim2bProtocol.js';
 import type EStim2bProtocol from './estim2bProtocol.js';
 import type DeviceTransport from '../../transport/deviceBidirectionalTransport.js';
@@ -6,7 +6,7 @@ import { getErrorFromDecodeResult } from '../deviceProtocol.js';
 import { estim2bAttributesSchema, getPulseConfigForMode } from './estim2bAttributesSchema.js';
 import type { EStim2bAttributesSchema, EStim2bAttributeValues, EStim2bBatteryStatus, PulseConfig } from './estim2bAttributesSchema.js';
 
-/** Every command is answered with the full status, which becomes the state. */
+/** Every command is answered with the full status, which becomes the attribute values. */
 export default class EStim2bDeviceLogic implements DeviceLogic<EStim2bAttributesSchema>
 {
     private static readonly TRANSPORT_TIMEOUT_MS = 250;
@@ -24,7 +24,7 @@ export default class EStim2bDeviceLogic implements DeviceLogic<EStim2bAttributes
     private readonly transport: Pick<DeviceTransport, 'sendAndAwaitReceive'>;
 
     /** Set by `probe`. */
-    private state: DeviceLogicState<EStim2bAttributesSchema> | undefined;
+    private attributes: DeviceAttributes<EStim2bAttributesSchema> | undefined;
 
     private firmwareVersion: string | undefined;
 
@@ -34,7 +34,7 @@ export default class EStim2bDeviceLogic implements DeviceLogic<EStim2bAttributes
     }
 
     /** Builds the attribute values matching `estim2bAttributesSchema(pulseConfig)` from a device status. */
-    public static attributesFromStatus(status: EStim2bStatus, pulseConfig: PulseConfig): EStim2bAttributeValues {
+    public static attributeValuesFromStatus(status: EStim2bStatus, pulseConfig: PulseConfig): EStim2bAttributeValues {
         const attributes = {
             mode: status.currentMode,
             channelALevel: Math.round(status.channelALevel),
@@ -73,12 +73,12 @@ export default class EStim2bDeviceLogic implements DeviceLogic<EStim2bAttributes
         return true;
     }
 
-    public getState(): DeviceLogicState<EStim2bAttributesSchema> {
-        if (undefined === this.state) {
+    public getAttributes(): DeviceAttributes<EStim2bAttributesSchema> {
+        if (undefined === this.attributes) {
             throw new Error('The device has not been probed yet');
         }
 
-        return this.state;
+        return this.attributes;
     }
 
     public updateHandlers(): UpdateHandlers<EStim2bAttributesSchema> {
@@ -101,12 +101,12 @@ export default class EStim2bDeviceLogic implements DeviceLogic<EStim2bAttributes
         return Promise.resolve();
     }
 
-    /** Replaces the state with the given status, with the schema of the mode if it changed. */
+    /** Replaces the attributes with the ones of the given status, with the schema of the mode if it changed. */
     private applyStatus(status: EStim2bStatus): void {
         const pulseConfig = getPulseConfigForMode(status.currentMode);
-        const schema = status.currentMode === this.state?.values.mode ? this.state.schema : estim2bAttributesSchema(pulseConfig);
+        const schema = status.currentMode === this.attributes?.values.mode ? this.attributes.schema : estim2bAttributesSchema(pulseConfig);
 
-        this.state = { schema, values: EStim2bDeviceLogic.attributesFromStatus(status, pulseConfig) };
+        this.attributes = { schema, values: EStim2bDeviceLogic.attributeValuesFromStatus(status, pulseConfig) };
     }
 
     private async sendAndApplyStatus(command: Estim2bCommand): Promise<void> {

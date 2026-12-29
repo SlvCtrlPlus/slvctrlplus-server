@@ -1,6 +1,6 @@
 import say from 'say';
 import { Type } from '@sinclair/typebox';
-import type { DeviceLogic, DeviceLogicState, UpdateHandlers } from '../../../logic/deviceLogic.js';
+import type { DeviceLogic, DeviceAttributes, UpdateHandlers } from '../../../logic/deviceLogic.js';
 import type Logger from '../../../../logging/Logger.js';
 import type { TtsVirtualDeviceConfig } from './ttsVirtualDeviceConfig.js';
 import { strProperty, boolProperty, intProperty, readOnlyProperty, writeOnlyProperty } from '../../../attribute/attributeSchema.js';
@@ -21,7 +21,7 @@ export default class TtsVirtualDeviceLogic implements DeviceLogic<TtsAttributesS
 
     public readonly info = { deviceModel: 'tts', fwVersion: VIRTUAL_DEVICE_FIRMWARE_VERSION };
 
-    /** Speech progress is only taken by the device when polled. */
+    /** Speech progress is only read by the device when polled. */
     public readonly pollInterval = 175;
 
     private readonly config: TtsVirtualDeviceConfig;
@@ -48,7 +48,7 @@ export default class TtsVirtualDeviceLogic implements DeviceLogic<TtsAttributesS
         return Promise.resolve(true);
     }
 
-    public getState(): DeviceLogicState<TtsAttributesSchema> {
+    public getAttributes(): DeviceAttributes<TtsAttributesSchema> {
         return {
             schema: this.schema,
             values: { speaking: undefined !== this.currentSpeech, queuing: this.queuing, queueLength: this.ttsEntries.length },
@@ -63,7 +63,7 @@ export default class TtsVirtualDeviceLogic implements DeviceLogic<TtsAttributesS
 
                 return Promise.resolve();
             },
-            // text is write-only: it's queued, not part of the state
+            // text is write-only: it's queued, not part of the values
             text: async (text): Promise<void> => {
                 if (!this.queuing) {
                     this.ttsEntries = [];

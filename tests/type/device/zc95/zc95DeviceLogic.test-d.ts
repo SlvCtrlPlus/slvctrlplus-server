@@ -8,7 +8,7 @@ declare const logic: Zc95DeviceLogic;
 expectTypeOf(logic).toExtend<AnyDeviceLogic>();
 
 // --- the state has the data of all states of the device ---
-const { values } = logic.getState();
+const { values } = logic.getAttributes();
 expectTypeOf(values).toEqualTypeOf<Zc95AttributeValues>();
 
 // --- patternAttributes narrows the data to the started states ---

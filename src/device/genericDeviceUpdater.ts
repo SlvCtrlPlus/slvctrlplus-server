@@ -1,5 +1,5 @@
 import type Device from './device.js';
-import type { AnyDeviceUpdate, DeviceUpdateResult } from './device.js';
+import type { DeviceUpdate, DeviceUpdateResult } from './device.js';
 import type DeviceUpdaterInterface from './updater/deviceUpdaterInterface.js';
 import type Logger from '../logging/Logger.js';
 import { logError } from '../util/error.js';
@@ -16,7 +16,7 @@ export default class GenericDeviceUpdater implements DeviceUpdaterInterface
         this.logger = logger.child({ name: GenericDeviceUpdater.name });
     }
 
-    public async update(device: Device, data: AnyDeviceUpdate): Promise<DeviceUpdateResult> {
+    public async update(device: Device, data: DeviceUpdate): Promise<DeviceUpdateResult> {
         const deviceLogMsg = `device: ${device.getDeviceId} -> ${JSON.stringify(data)}`;
 
         try {

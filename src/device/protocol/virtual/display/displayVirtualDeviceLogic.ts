@@ -1,5 +1,5 @@
 import { Type } from '@sinclair/typebox';
-import type { DeviceLogic, DeviceLogicState, UpdateHandlers } from '../../../logic/deviceLogic.js';
+import type { DeviceLogic, DeviceAttributes, UpdateHandlers } from '../../../logic/deviceLogic.js';
 import { strProperty } from '../../../attribute/attributeSchema.js';
 import { VIRTUAL_DEVICE_FIRMWARE_VERSION, VIRTUAL_DEVICE_TYPE } from '../virtualDeviceInfo.js';
 
@@ -23,7 +23,7 @@ export default class DisplayVirtualDeviceLogic implements DeviceLogic<DisplayAtt
         return Promise.resolve(true);
     }
 
-    public getState(): DeviceLogicState<DisplayAttributesSchema> {
+    public getAttributes(): DeviceAttributes<DisplayAttributesSchema> {
         return { schema: this.schema, values: { content: this.content } };
     }
 

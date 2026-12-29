@@ -1,4 +1,4 @@
-import type { DeviceLogic, DeviceLogicEventEmitter, DeviceLogicState, UpdateHandlers } from '../../logic/deviceLogic.js';
+import type { DeviceLogic, DeviceLogicEventEmitter, DeviceAttributes, UpdateHandlers } from '../../logic/deviceLogic.js';
 import type { PowerStatusMsgResponse } from './zc95MessageFactory.js';
 import type Zc95MessageFactory from './zc95MessageFactory.js';
 import type { MsgResponse } from './zc95Protocol.js';
@@ -10,9 +10,9 @@ import { zc95ActivePatternSchema, zc95AttributesSchema, zc95AttributesSchemaWith
 import type {
     Zc95AttributesSchema,
     Zc95PowerChannels,
-    Zc95StartedAttributes,
+    Zc95StartedAttributeValues,
     Zc95StartedAttributesSchema,
-    Zc95StartedWithPowerAttributes,
+    Zc95StartedWithPowerAttributeValues,
 } from './zc95AttributesSchema.js';
 
 /** Power channel keys as they appear in the nested `powerChannels` object. */
@@ -43,7 +43,7 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
     private readonly logger: Logger;
 
     /** Set by `probe`. */
-    private state: DeviceLogicState<Zc95AttributesSchema> | undefined;
+    private attributes: DeviceAttributes<Zc95AttributesSchema> | undefined;
 
     private fwVersion: string | undefined;
 
@@ -85,7 +85,7 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
 
         this.fwVersion = versionDetails.ZC95;
         this._serialNumber = versionDetails.SerialNo;
-        this.state = {
+        this.attributes = {
             schema: zc95AttributesSchema({ activePattern: zc95ActivePatternSchema(patterns), patternStarted: false }),
             values: { activePattern: 0, patternStarted: false },
         };
@@ -93,12 +93,12 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
         return true;
     }
 
-    public getState(): DeviceLogicState<Zc95AttributesSchema> {
-        if (undefined === this.state) {
+    public getAttributes(): DeviceAttributes<Zc95AttributesSchema> {
+        if (undefined === this.attributes) {
             throw new Error('The device has not been probed yet');
         }
 
-        return this.state;
+        return this.attributes;
     }
 
     public updateHandlers(): Zc95UpdateHandlers {
@@ -114,9 +114,9 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
         return Promise.resolve();
     }
 
-    /** Narrows attributes to started state. Throws if pattern not running. */
-    private getStartedAttributes(): Zc95StartedAttributes {
-        const { values } = this.getState();
+    /** Narrows the values to the ones of a started pattern. Throws if pattern not running. */
+    private getStartedAttributeValues(): Zc95StartedAttributeValues {
+        const { values } = this.getAttributes();
 
         if (!('patternAttributes' in values)) {
             throw new Error('Pattern is not started');
@@ -126,7 +126,7 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
     }
 
     private getStartedSchema(): Zc95StartedAttributesSchema {
-        const { schema } = this.getState();
+        const { schema } = this.getAttributes();
 
         if (!Zc95DeviceLogic.isStartedSchema(schema)) {
             throw new Error('Pattern is not started');
@@ -136,7 +136,7 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
     }
 
     private async setAttributePatternAttributes(incoming: PatternAttributesUpdate): Promise<void> {
-        const attrs = this.getStartedAttributes();
+        const values = this.getStartedAttributeValues();
         const menuItems = this.getStartedSchema().properties.patternAttributes.properties;
 
         for (const [key, value] of Object.entries(incoming)) {
@@ -157,18 +157,18 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
                 : this.msgFactory.createPatternMultiChoiceChange(menuItemId, value);
             Zc95DeviceLogic.assertOkResponse(await this.messageResponseHandler.send(message));
 
-            attrs.patternAttributes[key] = value;
+            values.patternAttributes[key] = value;
         }
     }
 
     private async setAttributePowerChannels(incoming: PowerChannelsUpdate): Promise<void> {
-        const attrs = this.getStartedAttributes();
+        const values = this.getStartedAttributeValues();
 
-        if (!Zc95DeviceLogic.hasPowerChannels(attrs)) {
+        if (!Zc95DeviceLogic.hasPowerChannels(values)) {
             throw new Error('Power channels are not yet available (waiting for first PowerStatus message)');
         }
 
-        const merged = { ...attrs.powerChannels };
+        const merged = { ...values.powerChannels };
 
         for (const key of Zc95DeviceLogic.powerChannelKeys) {
             const value = incoming[key];
@@ -187,12 +187,12 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
 
         Zc95DeviceLogic.assertOkResponse(await this.messageResponseHandler.send(message));
 
-        // not on `attrs`: a PowerStatus received meanwhile replaced the values
-        this.state = { schema: this.getStartedSchema(), values: { ...this.getStartedAttributes(), powerChannels: merged } };
+        // not on `values` from above: a PowerStatus received meanwhile replaced the values
+        this.attributes = { schema: this.getStartedSchema(), values: { ...this.getStartedAttributeValues(), powerChannels: merged } };
     }
 
     private async setAttributeActivePattern(value: number): Promise<void> {
-        const { values } = this.getState();
+        const { values } = this.getAttributes();
 
         if (values.activePattern === value) {
             return;
@@ -202,11 +202,11 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
             await this.setAttributePatternStarted(false);
         }
 
-        this.getState().values.activePattern = value;
+        this.getAttributes().values.activePattern = value;
     }
 
     private async setAttributePatternStarted(value: boolean): Promise<void> {
-        const { schema, values: { activePattern, patternStarted } } = this.getState();
+        const { schema, values: { activePattern, patternStarted } } = this.getAttributes();
 
         if (patternStarted === value) {
             return;
@@ -217,7 +217,7 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
         if (!value) {
             Zc95DeviceLogic.assertOkResponse(await this.messageResponseHandler.send(this.msgFactory.createPatternStop()));
 
-            this.state = {
+            this.attributes = {
                 schema: zc95AttributesSchema({ activePattern: activePatternSchema, patternStarted: false }),
                 values: { activePattern, patternStarted: false },
             };
@@ -243,7 +243,7 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
         }
 
         // No power channels until the device reports them with its first PowerStatus
-        this.state = {
+        this.attributes = {
             schema: zc95AttributesSchema({
                 activePattern: activePatternSchema,
                 patternStarted: true,
@@ -255,7 +255,7 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
     }
 
     private processPowerStatusMessage(msg: PowerStatusMsgResponse): void {
-        const { schema, values } = this.getState();
+        const { schema, values } = this.getAttributes();
 
         if (!Zc95DeviceLogic.isStartedSchema(schema) || !('patternAttributes' in values)) {
             return;
@@ -278,8 +278,8 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
             );
         }
 
-        this.state = { schema: zc95AttributesSchemaWithPowerLimits(schema, powerLimits), values: { ...values, powerChannels } };
-        this.events.emit('change');
+        this.attributes = { schema: zc95AttributesSchemaWithPowerLimits(schema, powerLimits), values: { ...values, powerChannels } };
+        this.events.emit('attributesChanged');
     }
 
     private onReceivedMessage(data: Buffer): void
@@ -302,9 +302,9 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
         }
     }
 
-    /** Narrows started attributes to the branch with powerChannels. */
-    private static hasPowerChannels(attrs: Zc95StartedAttributes): attrs is Zc95StartedWithPowerAttributes {
-        return 'powerChannels' in attrs;
+    /** Narrows the values of a started pattern to the branch with powerChannels. */
+    private static hasPowerChannels(values: Zc95StartedAttributeValues): values is Zc95StartedWithPowerAttributeValues {
+        return 'powerChannels' in values;
     }
 
     private static isStartedSchema(schema: Zc95AttributesSchema): schema is Zc95StartedAttributesSchema {

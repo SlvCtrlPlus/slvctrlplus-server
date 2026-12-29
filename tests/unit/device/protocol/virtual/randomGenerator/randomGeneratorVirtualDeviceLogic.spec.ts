@@ -32,7 +32,7 @@ describe('RandomGeneratorVirtualDeviceLogic', () => {
         const device = await createVirtualDevice(logic, logger);
 
         expect([1, 2, 3]).toContain(device.getDeviceData().value);
-        expect(logic.getState().schema.properties.value).toMatchObject({ minimum: 1, maximum: 3 });
+        expect(logic.getAttributes().schema.properties.value).toMatchObject({ minimum: 1, maximum: 3 });
         expect(logger.warn).not.toHaveBeenCalled();
 
         await device.close();

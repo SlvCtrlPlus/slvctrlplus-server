@@ -1,5 +1,5 @@
 import type { ButtplugClientDevice } from 'buttplug';
-import type { DeviceLogic, DeviceLogicEventEmitter, DeviceLogicState, UpdateHandlers } from '../../logic/deviceLogic.js';
+import type { DeviceLogic, DeviceLogicEventEmitter, DeviceAttributes, UpdateHandlers } from '../../logic/deviceLogic.js';
 import type Logger from '../../../logging/Logger.js';
 import buttplugIoAttributesSchema from './buttplugIoAttributesSchema.js';
 import type {
@@ -9,9 +9,6 @@ import type {
     ButtplugIoDescriptor,
     ButtplugIoSensorDescriptor,
 } from './buttplugIoAttributesSchema.js';
-
-/** Sensors are read-only for clients, but the logic sets them. */
-type ButtplugIoValues = { -readonly [K in keyof ButtplugIoAttributeValues]: ButtplugIoAttributeValues[K] };
 
 export default class ButtplugIoDeviceLogic implements DeviceLogic<ButtplugIoAttributesSchema>
 {
@@ -29,9 +26,7 @@ export default class ButtplugIoDeviceLogic implements DeviceLogic<ButtplugIoAttr
 
     private readonly logger: Logger;
 
-    private readonly schema: ButtplugIoAttributesSchema;
-
-    private readonly values: ButtplugIoValues;
+    private readonly attributes: DeviceAttributes<ButtplugIoAttributesSchema>;
 
     private readonly deviceRemovedHandler: () => void;
 
@@ -42,8 +37,7 @@ export default class ButtplugIoDeviceLogic implements DeviceLogic<ButtplugIoAttr
         this.events = events;
         this.logger = logger;
         this.info = { deviceModel: buttplugClientDevice.name };
-        this.schema = buttplugIoAttributesSchema(descriptors);
-        this.values = values;
+        this.attributes = { schema: buttplugIoAttributesSchema(descriptors), values };
 
         this.deviceRemovedHandler = (): void => {
             this.events.emit('disconnect');
@@ -63,8 +57,8 @@ export default class ButtplugIoDeviceLogic implements DeviceLogic<ButtplugIoAttr
         return Promise.resolve(true);
     }
 
-    public getState(): DeviceLogicState<ButtplugIoAttributesSchema> {
-        return { schema: this.schema, values: this.values };
+    public getAttributes(): DeviceAttributes<ButtplugIoAttributesSchema> {
+        return this.attributes;
     }
 
     /** One handler per actuator. */
@@ -80,7 +74,7 @@ export default class ButtplugIoDeviceLogic implements DeviceLogic<ButtplugIoAttr
                     Index,
                     Scalar: typeof value === 'boolean' ? Number(value) : value / StepCount,
                 });
-                this.values[key] = value;
+                this.attributes.values[key] = value;
             }];
         }));
     }
@@ -95,7 +89,7 @@ export default class ButtplugIoDeviceLogic implements DeviceLogic<ButtplugIoAttr
             }
 
             const key: ButtplugIoSensorDescriptor['key'] = `${sensor.SensorType}-${sensor.Index}`;
-            this.values[key] = Math.trunc(value);
+            this.attributes.values[key] = Math.trunc(value);
         }
     }
 
@@ -105,7 +99,7 @@ export default class ButtplugIoDeviceLogic implements DeviceLogic<ButtplugIoAttr
         return Promise.resolve();
     }
 
-    private static parseDevice(buttplugDevice: ButtplugClientDevice): { descriptors: ButtplugIoDescriptor[], values: ButtplugIoValues } {
+    private static parseDevice(buttplugDevice: ButtplugClientDevice): { descriptors: ButtplugIoDescriptor[], values: ButtplugIoAttributeValues } {
         const descriptors: ButtplugIoDescriptor[] = [];
         const actuatorValues: Record<ButtplugIoActuatorKey, number | boolean> = {};
         const sensorValues: Record<ButtplugIoSensorDescriptor['key'], number> = {};

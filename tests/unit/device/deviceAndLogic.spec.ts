@@ -5,7 +5,7 @@ import { Type } from '@sinclair/typebox';
 import type { TObject } from '@sinclair/typebox';
 import Device from '../../../src/device/device.js';
 import { DeviceEvent } from '../../../src/device/device.js';
-import type { AnyDeviceLogic, DeviceAttributeValues, DeviceLogic, DeviceLogicEventEmitter, DeviceLogicState, UpdateHandlers } from '../../../src/device/logic/deviceLogic.js';
+import type { AnyDeviceLogic, DeviceAttributeValues, DeviceLogic, DeviceLogicEventEmitter, DeviceAttributes, UpdateHandlers } from '../../../src/device/logic/deviceLogic.js';
 import type { JsonObject } from '../../../src/types.js';
 import DeviceState from '../../../src/device/deviceState.js';
 import { DeviceId } from '../../../src/device/deviceId.js';
@@ -37,12 +37,12 @@ class TestLogic implements DeviceLogic<TObject, TestNotifications> {
 
     public readonly pollInterval = 250;
 
-    public state: DeviceLogicState = { schema: normalSchema, values: { level: 1, boost: false, battery: 90 } };
+    public attributes: DeviceAttributes = { schema: normalSchema, values: { level: 1, boost: false, battery: 90 } };
 
     public readonly calls: string[] = [];
 
     public readonly poll = vi.fn(async () => {
-        this.state.values.battery = 80;
+        this.attributes.values.battery = 80;
 
         return Promise.resolve();
     });
@@ -57,13 +57,13 @@ class TestLogic implements DeviceLogic<TObject, TestNotifications> {
     public readonly handlers = {
         boost: vi.fn(async (boost: unknown) => {
             this.calls.push('boost');
-            this.state = { schema: boost === true ? boostSchema : normalSchema, values: { ...this.state.values, boost } };
+            this.attributes = { schema: boost === true ? boostSchema : normalSchema, values: { ...this.attributes.values, boost } };
 
             return Promise.resolve();
         }),
         level: vi.fn(async (level: unknown) => {
             this.calls.push('level');
-            this.state.values.level = level;
+            this.attributes.values.level = level;
 
             return Promise.resolve();
         }),
@@ -77,8 +77,8 @@ class TestLogic implements DeviceLogic<TObject, TestNotifications> {
         return Promise.resolve(true);
     }
 
-    public getState(): DeviceLogicState {
-        return this.state;
+    public getAttributes(): DeviceAttributes {
+        return this.attributes;
     }
 
     public updateHandlers(): UpdateHandlers<TObject> {
@@ -90,8 +90,8 @@ class TestLogic implements DeviceLogic<TObject, TestNotifications> {
     }
 
     public push(values: DeviceAttributeValues): void {
-        this.state = { ...this.state, values };
-        this.events.emit('change');
+        this.attributes = { ...this.attributes, values };
+        this.events.emit('attributesChanged');
     }
 
     public failWith(reason: string): void {
@@ -183,7 +183,7 @@ describe('Device and its logic', () => {
             type: 'quiet',
             info: {},
             probe: async () => Promise.resolve(true),
-            getState: () => ({ schema: normalSchema, values: { level: 4, boost: false, battery: 50 } }),
+            getAttributes: () => ({ schema: normalSchema, values: { level: 4, boost: false, battery: 50 } }),
             updateHandlers: () => ({}),
             close: async () => Promise.resolve(),
         };
@@ -206,7 +206,7 @@ describe('Device and its logic', () => {
         const logic = createLogic();
         const device = createDevice(logic);
 
-        logic.state.values.level = 5;
+        logic.attributes.values.level = 5;
 
         expect(device.getDeviceData()).toEqual({ level: 1, boost: false, battery: 90 });
     });
@@ -225,7 +225,7 @@ describe('Device and its logic', () => {
         it('reports a failed handler and keeps what the logic changed before it failed', async () => {
             const logic = createLogic();
             logic.handlers.level.mockImplementationOnce(async () => {
-                logic.state.values.battery = 10;
+                logic.attributes.values.battery = 10;
 
                 return Promise.reject(new Error('no response'));
             });
@@ -270,7 +270,7 @@ describe('Device and its logic', () => {
             const device = createDevice(logic);
             logic.handlers.level.mockImplementationOnce(async (level: unknown) => {
                 logic.push({ level: 2, boost: false, battery: 70 });
-                logic.state = { ...logic.state, values: { ...logic.state.values, level } };
+                logic.attributes = { ...logic.attributes, values: { ...logic.attributes.values, level } };
 
                 return Promise.resolve();
             });

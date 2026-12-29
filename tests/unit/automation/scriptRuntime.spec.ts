@@ -8,7 +8,7 @@ import ScriptVmFactory from '../../../src/automation/scriptVmFactory.js';
 import AutomationEventType from '../../../src/automation/automationEventType.js';
 import { DeviceManagerEvent } from '../../../src/device/deviceManager.js';
 import Device from '../../../src/device/device.js';
-import type { AnyDeviceUpdate } from '../../../src/device/device.js';
+import type { DeviceUpdate } from '../../../src/device/device.js';
 import TestDeviceLogic from '../device/testDeviceLogic.js';
 import DeviceRepositoryInterface from '../../../src/repository/deviceRepositoryInterface.js';
 import Logger from '../../../src/logging/Logger.js';
@@ -29,7 +29,7 @@ const stubAttributesSchema = Type.Object({
 });
 
 class StubDevice extends Device {
-    public readonly updateCalls: AnyDeviceUpdate[] = [];
+    public readonly updateCalls: DeviceUpdate[] = [];
 
     public constructor(id: DeviceId, name: string) {
         const logger = mock<Logger>();
@@ -46,7 +46,7 @@ class StubDevice extends Device {
 
         logic.handlers.label = async (label) => {
             this.updateCalls.push({ label });
-            logic.state.values.label = label;
+            logic.attributes.values.label = label;
         };
     }
 }
