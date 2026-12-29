@@ -269,6 +269,9 @@ describe('Device', () => {
                 // one error, not one per choice
                 { key: 'mode', value: 3, path: '/mode', message: 'must match exactly one schema in oneOf' },
                 { key: 'group', value: { level: 11 }, path: '/group/level', message: 'must be <= 10' },
+                { key: 'level', value: null, path: '/level', message: 'must be integer' },
+                { key: 'group', value: null, path: '/group', message: 'must be object' },
+                { key: 'group', value: 5, path: '/group', message: 'must be object' },
                 { key: 'group', value: { battery: 10 }, path: '/group/battery', message: 'must not be written (read-only)' },
                 { key: 'group', value: { unknown: 1 }, path: '/group/unknown', message: 'is not an attribute of the device' },
             ])('rejects $key: $value with the path of the wrong value', async ({ key, value, path, message }) => {

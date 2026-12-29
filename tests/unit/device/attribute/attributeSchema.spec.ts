@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Type } from '@sinclair/typebox';
-import { intProperty, listProperty, strProperty } from '../../../../src/device/attribute/attributeSchema.js';
+import { intProperty, listProperty, readOnlyErrors, readOnlyProperty, strProperty } from '../../../../src/device/attribute/attributeSchema.js';
 import { createValidatorFactory } from '../../schemaValidation/createValidatorFactory.js';
 
 describe('listProperty', () => {
@@ -19,5 +19,28 @@ describe('listProperty', () => {
 
         expect(property).toStrictEqual(base);
         expect(() => createValidatorFactory().create(Type.Object({ pattern: property }))).not.toThrow();
+    });
+});
+
+describe('readOnlyErrors', () => {
+    const schema = Type.Object({
+        level: Type.Integer(),
+        battery: readOnlyProperty(Type.Integer()),
+        group: Type.Object({ level: Type.Integer(), battery: readOnlyProperty(Type.Integer()) }),
+    });
+
+    it('reports read-only values, also nested ones', () => {
+        const values = { level: 1, battery: 50, group: { level: 1, battery: 50 } };
+
+        expect(readOnlyErrors({ schema, values })).toStrictEqual([
+            { path: '/battery', message: 'must not be written (read-only)' },
+            { path: '/group/battery', message: 'must not be written (read-only)' },
+        ]);
+    });
+
+    it('ignores unknown and undefined values', () => {
+        const values = { toString: 1, unknown: 1, battery: undefined, group: { battery: undefined } };
+
+        expect(readOnlyErrors({ schema, values })).toStrictEqual([]);
     });
 });

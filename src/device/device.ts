@@ -1,11 +1,12 @@
 import { Exclude, Expose } from 'class-transformer';
+import { ValuePointer } from '@sinclair/typebox/value';
 import DeviceState from './deviceState.js';
 import type { EventEmitter } from 'events';
 import type { DeviceId } from './deviceId.js';
 import type Logger from '../logging/Logger.js';
 import type AttributesValidator from './attribute/attributesValidator.js';
-import type { AttributeError } from './attribute/attributeError.js';
-import { errorsAffecting, pointerTo, readOnlyErrors } from './attribute/attributeError.js';
+import type { AttributeError } from './attribute/attributesValidator.js';
+import { readOnlyErrors } from './attribute/attributeSchema.js';
 import { SequentialTaskQueue } from '@timesplinter/sequential-task-queue';
 import DeviceClosedError from './deviceClosedError.js';
 import type { AnyDeviceLogic, DeviceAttributes, DeviceInfo, DeviceNotification, DeviceNotifications } from './logic/deviceLogic.js';
@@ -13,6 +14,7 @@ import type DeviceReadableTransport from './transport/deviceReadableTransport.js
 import type { TransportInfo } from './transport/deviceReadableTransport.js';
 import type { DropFirst } from '../types.js';
 import { logError } from '../util/error.js';
+import { pointerTo } from '../util/jsonPointer.js';
 import { deepMerge } from '../util/objects.js';
 import { normalizeError } from '../util/typeUtils.js';
 
@@ -405,7 +407,12 @@ export default class Device {
         const patched = { ...values, [key]: deepMerge(values[key], value) };
         const notWritable = readOnlyErrors({ schema, values: sent });
 
-        return notWritable.length > 0 ? notWritable : errorsAffecting(sent, this.attributesValidator.check({ schema, values: patched }));
+        if (notWritable.length > 0) {
+            return notWritable;
+        }
+
+        // only errors about what was sent: a wrong value the device reported must not block the update
+        return this.attributesValidator.check({ schema, values: patched }).filter(({ path }) => ValuePointer.Has(sent, path));
     }
 
     /** The values are what the device has, so they're used also if they don't match the schema: only a warning. */

@@ -3,9 +3,11 @@ import type JsonSchemaValidator from '../../schemaValidation/JsonSchemaValidator
 import type JsonSchemaValidatorFactory from '../../schemaValidation/JsonSchemaValidatorFactory.js';
 import type Logger from '../../logging/Logger.js';
 import type { DeviceAttributes } from '../logic/deviceLogic.js';
-import type { AttributeError } from './attributeError.js';
-import { pointerTo } from './attributeError.js';
 import { logError } from '../../util/error.js';
+import { pointerTo } from '../../util/jsonPointer.js';
+
+/** What's wrong with an attribute value. `path` is its JSON pointer, e.g. `/powerChannels/1`. */
+export type AttributeError = { path: string, message: string };
 
 /**
  * Checks the attribute values of one device against their schema. Only reports what's wrong, what to do about it is up to the

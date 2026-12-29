@@ -1,5 +1,8 @@
-import { Type } from '@sinclair/typebox';
+import { Type, TypeGuard } from '@sinclair/typebox';
 import type { TInteger, TBoolean, TString, TNumber, TUnsafe, TOptionalWithFlag, TReadonlyWithFlag, TSchema, Static } from '@sinclair/typebox';
+import type { DeviceAttributes } from '../logic/deviceLogic.js';
+import type { AttributeError } from './attributesValidator.js';
+import { pointerTo } from '../../util/jsonPointer.js';
 
 type CommonAttributeOptions = {
     label: string;
@@ -119,6 +122,27 @@ export const readOnlyProperty = <T extends TSchema>(base: T): TReadonlyWithFlag<
 
     return property;
 };
+
+/** JSON pointers of all values in `value` the schema marks `readOnly`. */
+const findReadOnlyPaths = (schema: TSchema, value: unknown, path = ''): string[] => {
+    if (schema.readOnly === true) {
+        return [path];
+    }
+
+    if (!TypeGuard.IsObject(schema) || typeof value !== 'object' || value === null || Array.isArray(value)) {
+        return [];
+    }
+
+    return Object.entries(value).flatMap(([key, nestedValue]) => {
+        const property = Object.hasOwn(schema.properties, key) ? schema.properties[key] : undefined;
+
+        return undefined === property || undefined === nestedValue ? [] : findReadOnlyPaths(property, nestedValue, pointerTo(key, path));
+    });
+};
+
+/** An error for each of `values` clients can't write, as the schema marks it `readOnly`. */
+export const readOnlyErrors = ({ schema, values }: DeviceAttributes): AttributeError[] =>
+    findReadOnlyPaths(schema, values).map(path => ({ path, message: 'must not be written (read-only)' }));
 
 /**
  * Marks a property as write-only: clients can write it, but devices don't store it, so it's optional
