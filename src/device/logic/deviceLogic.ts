@@ -54,8 +54,10 @@ type DeviceLogicEventMap<TNotifications extends DeviceNotifications = NoDeviceNo
      * Not needed in update handlers and `poll`: the device reads them after each of them anyway.
      */
     attributesChanged: [];
-    /** The device failed (`reason`) or recovered (`undefined`). */
-    failure: [reason: string | undefined];
+    /** The device failed. It isn't updated or polled anymore until it recovers. */
+    failure: [reason: string];
+    /** The device works again after a `failure`. */
+    recovery: [];
     notification: [notification: DeviceNotification<TNotifications>];
     /** The device went away by itself, e.g. it reboots. The device closes once the running call is done. */
     disconnect: [];

@@ -12,6 +12,7 @@ import { DeviceId } from '../../../src/device/deviceId.js';
 import type Logger from '../../../src/logging/Logger.js';
 import ClassToPlainSerializer from '../../../src/serialization/classToPlainSerializer.js';
 import { readOnlyProperty } from '../../../src/device/attribute/attributeSchema.js';
+import type DeviceReadableTransport from '../../../src/device/transport/deviceReadableTransport.js';
 import AttributeValidator from '../../../src/device/attribute/attributeValidator.js';
 import { createValidatorFactory } from '../schemaValidation/createValidatorFactory.js';
 
@@ -96,7 +97,7 @@ class TestLogic implements DeviceLogic<TObject, TestNotifications> {
     }
 
     public recovered(): void {
-        this.events.emit('failure', undefined);
+        this.events.emit('recovery');
     }
 
     public alarm(): void {
@@ -104,7 +105,13 @@ class TestLogic implements DeviceLogic<TObject, TestNotifications> {
     }
 }
 
-class TestTransport {
+class TestTransport implements DeviceReadableTransport {
+    public readonly onReceive = vi.fn();
+
+    public readonly isOpen = vi.fn(() => true);
+
+    public readonly getDeviceIdentifier = vi.fn(() => 'test');
+
     public readonly getInfo = vi.fn(() => ({ type: 'test', rssi: -50 }));
 
     public readonly onClose = vi.fn();
@@ -249,7 +256,7 @@ describe('Device and its logic', () => {
     });
 
     describe('state pushed by the logic', () => {
-        it('is taken and announced', async () => {
+        it('is announced', async () => {
             const logic = createLogic();
             const device = createDevice(logic);
             const refreshed = vi.fn();
@@ -293,7 +300,7 @@ describe('Device and its logic', () => {
     });
 
     describe('refresh', () => {
-        it('polls the logic at its interval and takes its state', async () => {
+        it('polls the logic at its interval', async () => {
             const logic = createLogic();
             const device = createDevice(logic);
 

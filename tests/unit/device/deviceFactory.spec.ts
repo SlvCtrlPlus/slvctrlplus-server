@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import DeviceFactory from '../../../src/device/deviceFactory.js';
 import KnownDevice from '../../../src/settings/knownDevice.js';
 import DateFactory from '../../../src/factory/dateFactory.js';
+import type DeviceReadableTransport from '../../../src/device/transport/deviceReadableTransport.js';
 import EventEmitterFactory from '../../../src/factory/eventEmitterFactory.js';
 import { DeviceId } from '../../../src/device/deviceId.js';
 import DisplayVirtualDeviceLogic from '../../../src/device/protocol/virtual/display/displayVirtualDeviceLogic.js';
@@ -30,7 +31,8 @@ describe('DeviceFactory', () => {
     });
 
     it('passes the transport on to the device', () => {
-        const transport = { getInfo: () => ({ type: 'serial', port: '/dev/ttyUSB0' }), onClose: vi.fn(), close: vi.fn() };
+        const transport = mock<DeviceReadableTransport>();
+        transport.getInfo.mockReturnValue({ type: 'serial', port: '/dev/ttyUSB0' });
 
         const device = createFactory().create(knownDevice, 'someProvider', new DisplayVirtualDeviceLogic(), transport);
 

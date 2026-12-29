@@ -3,7 +3,7 @@ import type EventEmitterFactory from '../factory/eventEmitterFactory.js';
 import type JsonSchemaValidatorFactory from '../schemaValidation/JsonSchemaValidatorFactory.js';
 import type Logger from '../logging/Logger.js';
 import type KnownDevice from '../settings/knownDevice.js';
-import type { ManagedTransport } from './device.js';
+import type DeviceReadableTransport from './transport/deviceReadableTransport.js';
 import type { AnyDeviceLogic } from './logic/deviceLogic.js';
 import AttributeValidator from './attribute/attributeValidator.js';
 import Device from './device.js';
@@ -31,7 +31,7 @@ export default class DeviceFactory
         this.logger = logger;
     }
 
-    public create(knownDevice: KnownDevice, provider: string, logic: AnyDeviceLogic, transport?: ManagedTransport): Device {
+    public create(knownDevice: KnownDevice, provider: string, logic: AnyDeviceLogic, transport?: DeviceReadableTransport): Device {
         return new Device(
             {
                 deviceId: knownDevice.id,

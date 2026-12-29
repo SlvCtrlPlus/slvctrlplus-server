@@ -10,6 +10,7 @@ import DeviceState from '../../../src/device/deviceState.js';
 import { DeviceId } from '../../../src/device/deviceId.js';
 import Logger from '../../../src/logging/Logger.js';
 import type JsonSchemaValidator from '../../../src/schemaValidation/JsonSchemaValidator.js';
+import type DeviceReadableTransport from '../../../src/device/transport/deviceReadableTransport.js';
 import AttributeValidator from '../../../src/device/attribute/attributeValidator.js';
 import { createValidatorFactory } from '../schemaValidation/createValidatorFactory.js';
 import TestDeviceLogic from './testDeviceLogic.js';
@@ -17,7 +18,13 @@ import { readOnlyProperty } from '../../../src/device/attribute/attributeSchema.
 
 type Handler = Mock<(value: unknown) => Promise<void>>;
 
-class TestTransport {
+class TestTransport implements DeviceReadableTransport {
+    public readonly onReceive = vi.fn();
+
+    public readonly isOpen = vi.fn(() => true);
+
+    public readonly getDeviceIdentifier = vi.fn(() => 'test');
+
     public readonly getInfo = vi.fn(() => ({ type: 'test' }));
 
     public readonly close = vi.fn<() => Promise<void>>(async () => Promise.resolve());

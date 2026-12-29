@@ -32,7 +32,7 @@ type DeviceReadableTransport = {
     /** Serialized with the device as `transport`. */
     getInfo: () => TransportInfo;
 
-    /** Called when the info changed, e.g. a new signal strength. */
+    /** Called when the info changed, e.g. a new signal strength. Get the current one with `getInfo`. */
     onInfoChange?: (callback: () => void) => void;
 };
 

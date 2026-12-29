@@ -9,11 +9,9 @@ import DeviceClosedError from './deviceClosedError.js';
 import type { AnyDeviceLogic, DeviceAttributes, DeviceInfo, DeviceNotification, DeviceNotifications } from './logic/deviceLogic.js';
 import type DeviceReadableTransport from './transport/deviceReadableTransport.js';
 import type { TransportInfo } from './transport/deviceReadableTransport.js';
+import type { DropFirst } from '../types.js';
 import { logError } from '../util/error.js';
 import { normalizeError } from '../util/typeUtils.js';
-
-/** What a device needs of its transport: closing one of them closes the other, its info is serialized. */
-export type ManagedTransport = Pick<DeviceReadableTransport, 'onClose' | 'close' | 'getInfo' | 'onInfoChange'>;
 
 /** An update as sent by a client: the attributes to change, not checked against the schema of the device yet. */
 export type DeviceUpdate = Record<string, unknown>;
@@ -96,7 +94,7 @@ export default class Device {
     private readonly logger: Logger;
 
     /** The connection to the device, if it has one. Closed after the logic; the device closes when it closes. */
-    private readonly transport: ManagedTransport | undefined;
+    private readonly transport: DeviceReadableTransport | undefined;
 
     private readonly attributeValidator: AttributeValidator;
 
@@ -113,7 +111,7 @@ export default class Device {
         attributeValidator: AttributeValidator,
         eventEmitter: EventEmitter,
         logger: Logger,
-        transport?: ManagedTransport,
+        transport?: DeviceReadableTransport,
     ) {
         this.deviceId = registrationInfo.deviceId;
         this.deviceName = registrationInfo.deviceName;
@@ -224,9 +222,8 @@ export default class Device {
 
     private listenToLogic(): void {
         this.logic.events?.on('attributesChanged', () => this.enqueueChange());
-        this.logic.events?.on('failure', reason => this.enqueueChange(() => {
-            this.takeError(reason);
-        }));
+        this.logic.events?.on('failure', reason => this.enqueueChange(() => this.setError(reason)));
+        this.logic.events?.on('recovery', () => this.enqueueChange(() => this.clearError()));
         this.logic.events?.on('notification', notification => {
             this.emit(DeviceEvent.deviceNotification, notification);
         });
@@ -243,9 +240,7 @@ export default class Device {
         this.close().catch((e: unknown) => logError(this.logger, errorMessage, e));
     }
 
-    private emit(eventName: DeviceEvent.deviceRefreshed | DeviceEvent.deviceDisconnected): void;
-    private emit(eventName: DeviceEvent.deviceNotification, notification: AnyDeviceNotification): void;
-    private emit(eventName: DeviceEvent, ...args: unknown[]): void
+    private emit<K extends DeviceEvent>(eventName: K, ...args: DropFirst<DeviceEventMap[K]>): void
     {
         this.eventEmitter.emit(eventName, this, ...args);
     }
@@ -394,8 +389,13 @@ export default class Device {
         return this.attributeValidator.check(this.attributes, key, value).length === 0;
     }
 
-    private takeError(reason: string | undefined): void {
-        this.state = undefined === reason ? DeviceState.ready : DeviceState.error;
-        this.errorInfo = undefined === reason ? undefined : { reason, occurredAt: new Date() };
+    private setError(reason: string): void {
+        this.state = DeviceState.error;
+        this.errorInfo = { reason, occurredAt: new Date() };
+    }
+
+    private clearError(): void {
+        this.state = DeviceState.ready;
+        this.errorInfo = undefined;
     }
 }
