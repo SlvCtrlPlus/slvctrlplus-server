@@ -5,8 +5,6 @@ import type Logger from './logging/Logger.js';
 import type DeviceManager from './device/deviceManager.js';
 import type SerialDeviceTransportFactory from './device/transport/serialDeviceTransportFactory.js';
 import type DeviceProviderFactory from './device/provider/deviceProviderFactory.js';
-import type SlvCtrlPlusDeviceFactory from './device/protocol/slvCtrlPlus/slvCtrlPlusDeviceFactory.js';
-import type ButtplugIoDeviceFactory from './device/protocol/buttplugIo/buttplugIoDeviceFactory.js';
 import type DeviceNameGenerator from './device/deviceNameGenerator.js';
 import type DeviceUpdaterInterface from './device/updater/deviceUpdaterInterface.js';
 import type UuidFactory from './factory/uuidFactory.js';
@@ -39,10 +37,8 @@ import type PutSettingsController from './controller/settings/putSettingsControl
 import type JsonSchemaValidatorFactory from './schemaValidation/JsonSchemaValidatorFactory.js';
 import type VersionController from './controller/versionController.js';
 import type SerialPortObserver from './device/transport/serialPortObserver.js';
-import type Zc95DeviceFactory from './device/protocol/zc95/zc95DeviceFactory.js';
 import type VirtualDeviceFactory from './device/protocol/virtual/virtualDeviceFactory.js';
 import type SerialPortFactory from './factory/serialPortFactory.js';
-import type Estim2bDeviceFactory from './device/protocol/estim2b/estim2bDeviceFactory.js';
 import type EventEmitterFactory from './factory/eventEmitterFactory.js';
 import type BleObserver from './device/transport/bleObserver.js';
 import type SlvCtrlPlusSerialDeviceProvider from './device/protocol/slvCtrlPlus/slvCtrlPlusSerialDeviceProvider.js';
@@ -50,7 +46,7 @@ import type Zc95SerialDeviceProvider from './device/protocol/zc95/zc95SerialDevi
 import type EStim2bSerialDeviceProvider from './device/protocol/estim2b/estim2bSerialDeviceProvider.js';
 import type ButtplugIoWebsocketDeviceProvider from './device/protocol/buttplugIo/buttplugIoWebsocketDeviceProvider.js';
 import type AiroticDeviceProvider from './device/protocol/airotic/airoticDeviceProvider.js';
-import type AiroticDeviceFactory from './device/protocol/airotic/airoticDeviceFactory.js';
+import type DeviceFactory from './device/deviceFactory.js';
 import type KnownDeviceRegistry from './device/knownDeviceRegistry.js';
 
 type ServiceMap = {
@@ -65,16 +61,12 @@ type ServiceMap = {
     'device.manager': DeviceManager;
     'device.serial.transport.factory': SerialDeviceTransportFactory;
     'device.provider.factory.virtual': VirtualDeviceProviderFactory;
-    'device.serial.factory.slvCtrlPlus': SlvCtrlPlusDeviceFactory;
-    'device.factory.zc95': Zc95DeviceFactory;
-    'device.factory.estim2b': Estim2bDeviceFactory;
-    'device.factory.airotic': AiroticDeviceFactory;
+    'device.factory': DeviceFactory;
     'device.provider.factory.slvCtrlPlusSerial': DeviceProviderFactory<SlvCtrlPlusSerialDeviceProvider>;
     'device.provider.factory.zc95Serial': DeviceProviderFactory<Zc95SerialDeviceProvider>;
     'device.provider.factory.estim2bSerial': DeviceProviderFactory<EStim2bSerialDeviceProvider>;
     'device.provider.factory.buttplugIoWebsocket': DeviceProviderFactory<ButtplugIoWebsocketDeviceProvider>;
     'device.provider.factory.airotic': DeviceProviderFactory<AiroticDeviceProvider>;
-    'device.serial.factory.buttplugIo': ButtplugIoDeviceFactory;
     'device.virtual.provider': VirtualDeviceProvider;
     'device.virtual.factory': VirtualDeviceFactory;
     'device.uniqueNameGenerator': DeviceNameGenerator;

@@ -1,10 +1,10 @@
-import type { AnyDevice } from '../device/device.js';
+import type Device from '../device/device.js';
 import type { DeviceId } from '../device/deviceId.js';
 
 type DeviceRepositoryInterface = {
-    getAll: () => AnyDevice[];
+    getAll: () => Device[];
 
-    getById: (uuid: DeviceId) => AnyDevice | null;
+    getById: (uuid: DeviceId) => Device | null;
 };
 
 export default DeviceRepositoryInterface;

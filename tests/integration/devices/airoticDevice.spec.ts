@@ -69,41 +69,24 @@ describe('Airotic BLE device provider', () => {
             provider: AiroticDeviceProvider.providerName,
             type: 'airotic',
             attributes: {
-                restColor: {
-                    name: 'restColor',
-                    modifier: 'rw',
-                    type: 'str',
-                },
-                breathInColor: {
-                    name: 'breathInColor',
-                    modifier: 'rw',
-                    type: 'str',
-                },
-                resetColors: {
-                    name: 'resetColors',
-                    modifier: 'wo',
-                    type: 'bool',
-                },
-                reboot: {
-                    name: 'reboot',
-                    modifier: 'wo',
-                    type: 'bool',
-                },
-                breathsPerMin: {
-                    name: 'breathsPerMin',
-                    modifier: 'ro',
-                    type: 'float',
-                },
-                bpmTrend: {
-                    name: 'bpmTrend',
-                    modifier: 'ro',
-                    type: 'str',
+                schema: {
+                    type: 'object',
+                    properties: {
+                        restColor: { type: 'string' },
+                        breathInColor: { type: 'string' },
+                        resetColors: { type: 'boolean', writeOnly: true },
+                        reboot: { type: 'boolean', writeOnly: true },
+                        breathsPerMin: { type: 'number', readOnly: true },
+                        bpmTrend: { type: 'string', readOnly: true },
+                    },
                 },
             },
-            config: {},
         };
 
         expect(payload).toMatchObject(expectedDeviceObject);
+        // the simulator advertises no colors, so they're unknown
+        expect(payload.attributes.values.restColor).toBeUndefined();
+        expect(payload.attributes.values.breathInColor).toBeUndefined();
 
         // GET /device/:id must return the same attributes
         const resSingleDevice = await request(app.httpServer).get(`/device/${payload.deviceId}`);
@@ -130,7 +113,7 @@ describe('Airotic BLE device provider', () => {
         await request(app.httpServer)
             .patch(`/device/${deviceId}`)
             .send({ restColor: '255,0,128' })
-            .expect(202);
+            .expect(200);
 
         const commands = simulator.getWrittenCommands();
 
@@ -143,7 +126,7 @@ describe('Airotic BLE device provider', () => {
         // Attribute value persisted in REST response
         const res = await request(app.httpServer).get(`/device/${deviceId}`);
         expect(res.status).toBe(200);
-        expect(res.body.attributes.restColor.value).toBe('255,0,128');
+        expect(res.body.attributes.values.restColor).toBe('255,0,128');
     });
 
     it('restColor attribute value can be set via WebSocket', async () => {
@@ -156,15 +139,12 @@ describe('Airotic BLE device provider', () => {
 
         const deviceId = payload.deviceId;
 
-        // Emit the WS update and wait for the server-side async handler to complete.
-        // AiroticDevice.setAttribute does not call updateLastRefresh(), so no deviceRefreshed
-        // WS event is emitted immediately after a set. Instead we poll the REST endpoint
-        // until the attribute value is reflected.
+        // Emit the WS update and poll the REST endpoint until the attribute value is reflected.
         wsClient.emit(WebSocketEvent.deviceUpdateReceived, { deviceId, data: { restColor: '0,255,0' } });
 
         await vi.waitFor(async () => {
             const res = await request(app.httpServer).get(`/device/${deviceId}`);
-            expect(res.body.attributes.restColor.value).toBe('0,255,0');
+            expect(res.body.attributes.values.restColor).toBe('0,255,0');
         }, { timeout: 3000, interval: 50 });
 
         const commands = simulator.getWrittenCommands();
@@ -186,7 +166,7 @@ describe('Airotic BLE device provider', () => {
         await request(app.httpServer)
             .patch(`/device/${deviceId}`)
             .send({ breathInColor: '0,0,200' })
-            .expect(202);
+            .expect(200);
 
         const commands = simulator.getWrittenCommands();
 
@@ -197,7 +177,7 @@ describe('Airotic BLE device provider', () => {
 
         const res = await request(app.httpServer).get(`/device/${deviceId}`);
         expect(res.status).toBe(200);
-        expect(res.body.attributes.breathInColor.value).toBe('0,0,200');
+        expect(res.body.attributes.values.breathInColor).toBe('0,0,200');
     });
 
     it('device refreshes when breath-in notification received', async () => {
@@ -227,7 +207,7 @@ describe('Airotic BLE device provider', () => {
         const res = await request(app.httpServer).get(`/device/${deviceId}`);
         expect(res.status).toBe(200);
         // After ≥2 breaths the breathsPerMin attribute should be set
-        expect(res.body.attributes.breathsPerMin.value).toBeTypeOf('number');
+        expect(res.body.attributes.values.breathsPerMin).toBeTypeOf('number');
     });
 
     it('device disconnected removes it from device list', async () => {

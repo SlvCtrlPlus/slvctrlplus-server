@@ -1,103 +1,27 @@
 import type DeviceState from './deviceState.js';
-import type { DeviceAttributeModifier } from './attribute/deviceAttribute.js';
 import type { DeviceId } from './deviceId.js';
+import type { JsonObject } from '../types.js';
+import type { DeviceInfo } from './logic/deviceLogic.js';
+import type { TransportInfo } from './transport/deviceReadableTransport.js';
 
-type SerializedDeviceAttributeBase = {
-    name: string;
-    label: string | undefined;
-    modifier: DeviceAttributeModifier;
+export type SerializedDevice = {
+    /** Identifies the protocol, e.g. `zc95`. */
     type: string;
-};
-
-type SerializedIntRangeDeviceAttribute = SerializedDeviceAttributeBase & {
-    type: 'range';
-    value: number | undefined;
-    min: number;
-    max: number;
-    incrementStep: number;
-    uom: string | undefined;
-};
-
-type SerializedIntDeviceAttribute = SerializedDeviceAttributeBase & {
-    type: 'int';
-    value: number | undefined;
-    uom: string | undefined;
-};
-
-type SerializedFloatDeviceAttribute = SerializedDeviceAttributeBase & {
-    type: 'float';
-    value: number | undefined;
-    uom: string | undefined;
-};
-
-type SerializedBoolDeviceAttribute = SerializedDeviceAttributeBase & {
-    type: 'bool';
-    value: boolean | undefined;
-};
-
-type SerializedStrDeviceAttribute = SerializedDeviceAttributeBase & {
-    type: 'str';
-    value: string | undefined;
-};
-
-type SerializedListDeviceAttribute = SerializedDeviceAttributeBase & {
-    type: 'list';
-    value: string | number | undefined;
-    values: { key: string | number, value: string | number }[];
-};
-
-type SerializedDeviceAttribute =
-    | SerializedIntRangeDeviceAttribute
-    | SerializedIntDeviceAttribute
-    | SerializedFloatDeviceAttribute
-    | SerializedBoolDeviceAttribute
-    | SerializedStrDeviceAttribute
-    | SerializedListDeviceAttribute;
-
-type SerializedDeviceBase = {
+    /** What the device tells about itself, differs per protocol. */
+    info: DeviceInfo;
     connectedSince: Date;
     deviceId: DeviceId;
     deviceName: string;
     provider: string;
     state: DeviceState;
     errorInfo: { reason: string, occurredAt: Date } | undefined;
-    controllable: boolean;
     lastRefresh: Date | undefined;
-    attributes: Record<string, SerializedDeviceAttribute>;
-    config: Record<string, unknown>;
+    attributes: {
+        /** JSON Schema describing the current attributes: shape, validation rules and metadata. */
+        schema: JsonObject;
+        /** Current values, keyed by attribute name. */
+        values: Record<string, unknown>;
+    };
+    /** The connection, e.g. `{ type: 'ble', rssi: -90 }`; missing for devices without a transport of their own. */
+    transport?: TransportInfo;
 };
-
-type SerializedSlvCtrlPlusDevice = SerializedDeviceBase & {
-    type: 'slvCtrlPlus';
-    deviceModel: string;
-    fwVersion: number;
-    protocolVersion: number;
-};
-
-type SerializedButtplugIoDevice = SerializedDeviceBase & {
-    type: 'buttplugIo';
-    deviceModel: string;
-};
-
-type SerializedVirtualDevice = SerializedDeviceBase & {
-    type: 'virtual';
-    deviceModel: string;
-    fwVersion: string;
-};
-
-type SerializedZc95Device = SerializedDeviceBase & {
-    type: 'zc95';
-    fwVersion: string;
-};
-
-type SerializedEStim2bDevice = SerializedDeviceBase & {
-    type: 'estim2b';
-    fwVersion: string;
-};
-
-export type SerializedDevice =
-    | SerializedSlvCtrlPlusDevice
-    | SerializedButtplugIoDevice
-    | SerializedVirtualDevice
-    | SerializedZc95Device
-    | SerializedEStim2bDevice;

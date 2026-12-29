@@ -1,9 +1,17 @@
 import type { Characteristic, Peripheral } from '@stoprocent/noble';
 import type DeviceBidirectionalTransport from './deviceBidirectionalTransport.js';
-import { asyncHandler } from '../../util/async.js';
+import type { TransportInfo } from './deviceReadableTransport.js';
+import { asyncHandler, promiseWithTimeout } from '../../util/async.js';
+import type Logger from '../../logging/Logger.js';
+import { logError } from '../../util/error.js';
+import { normalizeError } from '../../util/typeUtils.js';
 
 export default class BleUartDeviceTransport implements DeviceBidirectionalTransport
 {
+    private static readonly RSSI_UPDATE_INTERVAL_MS = 5000;
+    private static readonly RECONNECT_TIMEOUT_MS = 3000;
+    private static readonly COMMAND_TIMEOUT_MS = 750;
+
     private readonly peripheral: Peripheral;
     private rx?: Characteristic;
     private tx?: Characteristic;
@@ -11,18 +19,26 @@ export default class BleUartDeviceTransport implements DeviceBidirectionalTransp
     private readonly uartRxCharacteristicUuid: string;
     private readonly uartTxCharacteristicUuid: string;
 
+    private readonly logger: Logger;
+
     private isConnected = false;
     private isSubscribing = false;
+    private rssi: number;
+    private rssiInterval?: NodeJS.Timeout;
+    private closePromise?: Promise<void>;
 
     private readonly onCloseSubscribers: (() => void | Promise<void>)[] = [];
     private readonly onReceiveSubscribers: ((data: Buffer) => void)[] = [];
     private readonly onConnectedSubscribers: (() => void)[] = [];
+    private readonly onInfoChangeSubscribers: (() => void)[] = [];
 
     private readonly connectHandler: (err: Error) => void;
-    private readonly disconnectHandler: (err: Error) => void;
+    private readonly disconnectHandler: () => void;
 
-    private constructor(peripheral: Peripheral, uartRxCharacteristicUuid: string, uartTxCharacteristicUuid: string) {
+    private constructor(peripheral: Peripheral, uartRxCharacteristicUuid: string, uartTxCharacteristicUuid: string, logger: Logger) {
         this.peripheral = peripheral;
+        this.logger = logger;
+        this.rssi = peripheral.rssi;
         this.uartRxCharacteristicUuid = uartRxCharacteristicUuid;
         this.uartTxCharacteristicUuid = uartTxCharacteristicUuid;
 
@@ -31,11 +47,12 @@ export default class BleUartDeviceTransport implements DeviceBidirectionalTransp
                 return;
             }
             await this.subscribe();
-        }, console.error);
+        }, (e: unknown) => logError(this.logger, `Error subscribing to peripheral ${peripheral.id} after it connected`, e));
 
-        this.disconnectHandler = (): void => {
+        this.disconnectHandler = asyncHandler(async () => {
             this.isConnected = false;
-        };
+            await this.reconnect();
+        }, (e: unknown) => logError(this.logger, `Error reconnecting to peripheral ${peripheral.id}`, e));
 
         this.peripheral.on('connect', this.connectHandler);
         this.peripheral.on('disconnect', this.disconnectHandler);
@@ -45,8 +62,9 @@ export default class BleUartDeviceTransport implements DeviceBidirectionalTransp
         peripheral: Peripheral,
         uartRxCharacteristicUuid: string,
         uartTxCharacteristicUuid: string,
+        logger: Logger,
     ): Promise<BleUartDeviceTransport> {
-        const transport = new this(peripheral, uartRxCharacteristicUuid, uartTxCharacteristicUuid);
+        const transport = new this(peripheral, uartRxCharacteristicUuid, uartTxCharacteristicUuid, logger);
         await transport.subscribe();
         return transport;
     }
@@ -76,24 +94,53 @@ export default class BleUartDeviceTransport implements DeviceBidirectionalTransp
         this.onConnectedSubscribers.push(callback);
     }
 
+    /** Called with the signal strength of the peripheral, which is requested every few seconds. */
+    public onInfoChange(callback: () => void): void {
+        this.onInfoChangeSubscribers.push(callback);
+    }
+
+    /** The MAC address isn't known on macOS, where noble only has an id assigned by the system. */
+    public getInfo(): TransportInfo {
+        const { address } = this.peripheral;
+        const hasAddress = address !== '' && address !== 'unknown';
+
+        return hasAddress ? { type: 'ble', address, rssi: this.rssi } : { type: 'ble', rssi: this.rssi };
+    }
+
     public isOpen(): boolean {
         return this.isConnected;
     }
 
+    /** Unsubscribes from and disconnects the peripheral. Closing again returns the first close. */
     public async close(): Promise<void> {
+        this.closePromise ??= this.doClose();
+
+        return this.closePromise;
+    }
+
+    public getDeviceIdentifier(): string {
+        return this.peripheral.id;
+    }
+
+    private async doClose(): Promise<void> {
+        clearInterval(this.rssiInterval);
         this.peripheral.off('connect', this.connectHandler);
         this.peripheral.off('disconnect', this.disconnectHandler);
 
-        if (this.tx) {
-            for (const subscriber of this.onReceiveSubscribers) {
-                this.tx.removeListener('data', subscriber);
-            }
+        for (const subscriber of this.onReceiveSubscribers) {
+            this.tx?.removeListener('data', subscriber);
+        }
+
+        // a peripheral that is gone never answers
+        if (this.tx && this.peripheral.state === 'connected') {
             try {
-                await this.tx.unsubscribeAsync();
+                await promiseWithTimeout(this.tx.unsubscribeAsync(), BleUartDeviceTransport.COMMAND_TIMEOUT_MS);
             } catch {
                 // BLE manager may already be torn down on shutdown — ignore
             }
         }
+
+        await this.disconnect();
 
         this.isConnected = false;
 
@@ -102,8 +149,92 @@ export default class BleUartDeviceTransport implements DeviceBidirectionalTransp
         }
     }
 
-    public getDeviceIdentifier(): string {
-        return this.peripheral.id;
+    /** Starts once, when the peripheral is connected the first time. */
+    private startRssiUpdates(): void {
+        if (undefined !== this.closePromise) {
+            return;
+        }
+
+        this.rssiInterval ??= setInterval(asyncHandler(
+            async () => this.updateRssi(),
+            (e: unknown) => logError(this.logger, `Error during RSSI update for peripheral ${this.peripheral.id}`, e),
+        ), BleUartDeviceTransport.RSSI_UPDATE_INTERVAL_MS);
+    }
+
+    private async updateRssi(): Promise<void> {
+        if (undefined !== this.closePromise || this.peripheral.state === 'disconnected') {
+            return;
+        }
+
+        try {
+            this.rssi = await promiseWithTimeout(
+                this.peripheral.updateRssiAsync(),
+                BleUartDeviceTransport.COMMAND_TIMEOUT_MS,
+                `Timed out (>750ms) while updating RSSI for peripheral ${this.peripheral.id}`,
+            );
+            this.logger.trace(`Received RSSI update for peripheral ${this.peripheral.id}: ${this.rssi}`);
+        } catch (e: unknown) {
+            this.logger.warn(`Error updating RSSI for peripheral ${this.peripheral.id}: ${normalizeError(e).message}`);
+
+            return;
+        }
+
+        for (const callback of this.onInfoChangeSubscribers) {
+            callback();
+        }
+    }
+
+    /** Tries to reconnect once after the peripheral disconnected; closes the transport if that fails. */
+    private async reconnect(): Promise<void> {
+        if (undefined !== this.closePromise) {
+            return;
+        }
+
+        this.logger.info(`BLE peripheral ${this.peripheral.id} disconnected, trying to reconnect`);
+
+        if (this.peripheral.state === 'connected') {
+            this.logger.warn(`BLE peripheral ${this.peripheral.id} is not in disconnected state, current state: ${this.peripheral.state}`);
+
+            return;
+        }
+
+        try {
+            await promiseWithTimeout(
+                this.peripheral.connectAsync(),
+                BleUartDeviceTransport.RECONNECT_TIMEOUT_MS,
+                `Timed out (>3s) while reconnecting to peripheral ${this.peripheral.id}`,
+            );
+            this.logger.info(`BLE peripheral ${this.peripheral.id} reconnected successfully`);
+        } catch (e: unknown) {
+            this.logger.warn(`Error reconnecting to peripheral ${this.peripheral.id}: ${normalizeError(e).message}`);
+            await this.close();
+        }
+    }
+
+    private async disconnect(): Promise<void> {
+        if (this.peripheral.state === 'connecting') {
+            this.peripheral.cancelConnect();
+
+            return;
+        }
+
+        if (this.peripheral.state !== 'connected') {
+            return;
+        }
+
+        try {
+            await promiseWithTimeout(
+                this.peripheral.disconnectAsync(),
+                BleUartDeviceTransport.COMMAND_TIMEOUT_MS,
+                `Timed out (>750ms) while disconnecting from peripheral ${this.peripheral.id}`,
+            );
+        } catch (e: unknown) {
+            if (e instanceof Error && e.message.includes('BLEManager has already been cleaned up')) {
+                return;
+            }
+
+            logError(this.logger, `Error disconnecting peripheral ${this.peripheral.id}`, e);
+        }
     }
 
     private async subscribe(): Promise<void> {
@@ -149,13 +280,14 @@ export default class BleUartDeviceTransport implements DeviceBidirectionalTransp
             }
 
             this.isConnected = true;
+            this.startRssiUpdates();
 
             for (const callback of this.onConnectedSubscribers) {
                 callback();
             }
         } catch (e) {
             // If we didn't initiate connection ourselves but subscribe() still failed,
-            // force disconnect so BleDevice.reconnectHandler can restart cycle via 'disconnect' event.
+            // force disconnect so the disconnect handler can restart the cycle via the 'disconnect' event.
             if (!weSelfConnected && this.peripheral.state === 'connected') {
                 try {
                     await this.peripheral.disconnectAsync();

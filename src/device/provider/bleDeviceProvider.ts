@@ -7,9 +7,9 @@ import { promiseWithTimeout } from '../../util/async.js';
 import { logError } from '../../util/error.js';
 import type { BleDeviceDetectionInfo } from '../transport/bleObserver.js';
 import type BleObserver from '../transport/bleObserver.js';
-import type { AnyBleDevice } from '../bleDevice.js';
+import type Device from '../device.js';
 
-export default abstract class BleDeviceProvider<D extends AnyBleDevice> extends DeviceProvider<BleDeviceDetectionInfo, D>
+export default abstract class BleDeviceProvider extends DeviceProvider<BleDeviceDetectionInfo>
 {
     private static readonly DISCONNECT_TIMEOUT_MS = 2000;
 
@@ -32,7 +32,7 @@ export default abstract class BleDeviceProvider<D extends AnyBleDevice> extends 
         return deviceDetectionInfo.type === 'ble';
     }
 
-    protected override async createDevice(deviceDetectionInfo: BleDeviceDetectionInfo): Promise<D> {
+    protected override async createDevice(deviceDetectionInfo: BleDeviceDetectionInfo): Promise<Device> {
         return this.connectBleDevice(deviceDetectionInfo);
     }
 
@@ -40,7 +40,7 @@ export default abstract class BleDeviceProvider<D extends AnyBleDevice> extends 
         await this.disconnectPeripheral(deviceDetectionInfo.peripheral);
     }
 
-    protected abstract connectBleDevice(deviceDetectionInfo: BleDeviceDetectionInfo): Promise<D>;
+    protected abstract connectBleDevice(deviceDetectionInfo: BleDeviceDetectionInfo): Promise<Device>;
 
     private async disconnectPeripheral(peripheral: Peripheral): Promise<void> {
         if (peripheral.state === 'connected') {

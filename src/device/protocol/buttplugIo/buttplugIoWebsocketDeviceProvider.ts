@@ -1,8 +1,11 @@
 import type { ButtplugClientDevice, ButtplugNodeWebsocketClientConnector } from 'buttplug';
 import { ButtplugClient } from 'buttplug';
-import type ButtplugIoDevice from './buttplugIoDevice.js';
+import ButtplugIoDeviceLogic from './buttplugIoDeviceLogic.js';
+import type Device from '../../device.js';
 import DeviceProvider from '../../provider/deviceProvider.js';
-import type ButtplugIoDeviceFactory from './buttplugIoDeviceFactory.js';
+import type DeviceFactory from '../../deviceFactory.js';
+import type EventEmitterFactory from '../../../factory/eventEmitterFactory.js';
+import type KnownDeviceRegistry from '../../knownDeviceRegistry.js';
 import type Logger from '../../../logging/Logger.js';
 import { asyncHandler, setImmediateInterval } from '../../../util/async.js';
 import SlvCtrlPlusButtplugWebsocketClientConnector from './slvCtrlPlusButtplugWebsocketClientConnector.js';
@@ -18,8 +21,7 @@ export type ButtplugIoDeviceDetectionInfo = DeviceDetectionInfo & {
 };
 
 export default class ButtplugIoWebsocketDeviceProvider extends DeviceProvider<
-    ButtplugIoDeviceDetectionInfo,
-    ButtplugIoDevice
+    ButtplugIoDeviceDetectionInfo
 > {
     public static readonly providerName = 'buttplugIoWebsocket';
 
@@ -36,7 +38,11 @@ export default class ButtplugIoWebsocketDeviceProvider extends DeviceProvider<
 
     private readonly buttplugClient: ButtplugClient;
 
-    private readonly buttplugIoDeviceFactory: ButtplugIoDeviceFactory;
+    private readonly deviceFactory: DeviceFactory;
+
+    private readonly knownDeviceRegistry: KnownDeviceRegistry;
+
+    private readonly eventEmitterFactory: EventEmitterFactory;
 
     private readonly websocketAddress: string;
     private readonly autoScan: boolean;
@@ -47,14 +53,18 @@ export default class ButtplugIoWebsocketDeviceProvider extends DeviceProvider<
 
     public constructor(
         deviceManager: DeviceManager,
-        deviceFactory: ButtplugIoDeviceFactory,
+        deviceFactory: DeviceFactory,
+        knownDeviceRegistry: KnownDeviceRegistry,
+        eventEmitterFactory: EventEmitterFactory,
         websocketAddress: string,
         autoScan: boolean,
         useDeviceNameAsId: boolean,
         logger: Logger,
     ) {
         super(deviceManager, logger.child({ name: ButtplugIoWebsocketDeviceProvider.name }));
-        this.buttplugIoDeviceFactory = deviceFactory;
+        this.deviceFactory = deviceFactory;
+        this.knownDeviceRegistry = knownDeviceRegistry;
+        this.eventEmitterFactory = eventEmitterFactory;
         this.websocketAddress = websocketAddress;
         this.autoScan = autoScan;
         this.useDeviceNameAsId = useDeviceNameAsId;
@@ -104,12 +114,21 @@ export default class ButtplugIoWebsocketDeviceProvider extends DeviceProvider<
         return deviceDetectionInfo.type === 'buttplugIo';
     }
 
-    protected override async createDevice(deviceDetectionInfo: ButtplugIoDeviceDetectionInfo): Promise<ButtplugIoDevice> {
-        const device = this.buttplugIoDeviceFactory.create(
-            deviceDetectionInfo.detectionId,
-            deviceDetectionInfo.buttplugClientDevice,
-            ButtplugIoWebsocketDeviceProvider.providerName,
+    protected override async createDevice(deviceDetectionInfo: ButtplugIoDeviceDetectionInfo): Promise<Device> {
+        const { detectionId, buttplugClientDevice } = deviceDetectionInfo;
+        const logic = new ButtplugIoDeviceLogic(buttplugClientDevice, this.eventEmitterFactory.create(), this.logger);
+        const { deviceModel } = logic.info;
+        const provider = ButtplugIoWebsocketDeviceProvider.providerName;
+        // known by its model, not by the type of the logic
+        const knownDevice = this.knownDeviceRegistry.resolve(
+            DeviceId.fromDetectionId(detectionId),
+            deviceModel,
+            provider,
+            buttplugClientDevice.displayName ?? deviceModel,
         );
+        const device = this.deviceFactory.create(knownDevice, provider, logic);
+
+        this.knownDeviceRegistry.persist(knownDevice);
 
         return Promise.resolve(device);
     }
@@ -201,7 +220,7 @@ export default class ButtplugIoWebsocketDeviceProvider extends DeviceProvider<
     }
 
     // Drops pending detection/retry bookkeeping for a removed device; a connected
-    // ButtplugIoDevice closes itself off this same server event instead
+    // device is closed by its logic off this same server event instead
     private revokePendingButtplugIoDevice(buttplugDevice: ButtplugClientDevice): void {
         this.deviceManager.revokeDetectedDevice(this.createDeviceDetectionInfo(buttplugDevice));
     }

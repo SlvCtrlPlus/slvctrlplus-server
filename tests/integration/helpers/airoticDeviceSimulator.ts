@@ -38,7 +38,7 @@ export class MockBleCharacteristic extends EventEmitter {
 }
 
 /**
- * Mock of a noble Peripheral sufficient for BleUartDeviceTransport and BleDevice.
+ * Mock of a noble Peripheral sufficient for BleUartDeviceTransport.
  * State starts as 'disconnected' and is updated by connectAsync/disconnectAsync.
  */
 export class MockBlePeripheral extends EventEmitter {

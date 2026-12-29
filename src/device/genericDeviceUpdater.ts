@@ -1,54 +1,63 @@
-import AbstractDeviceUpdater from './updater/abstractDeviceUpdater.js';
-import type PlainToClassSerializer from '../serialization/plainToClassSerializer.js';
-import type { AnyDevice, DeviceData } from './device.js';
+import type Device from './device.js';
+import type { DeviceUpdate, DeviceUpdateResult } from './device.js';
+import type DeviceUpdaterInterface from './updater/deviceUpdaterInterface.js';
 import type Logger from '../logging/Logger.js';
-import { getTypedKeys } from '../util/objects.js';
 import { logError } from '../util/error.js';
+import DeviceClosedError from './deviceClosedError.js';
+import DeviceState from './deviceState.js';
 
-export default class GenericDeviceUpdater extends AbstractDeviceUpdater
+export default class GenericDeviceUpdater implements DeviceUpdaterInterface
 {
     private readonly logger: Logger;
 
     private readonly failedMessageCountPerDevice = new Map<string, number>();
 
-    public constructor(serializer: PlainToClassSerializer, logger: Logger) {
-        super(serializer);
-
+    public constructor(logger: Logger) {
         this.logger = logger.child({ name: GenericDeviceUpdater.name });
     }
 
-    public async update(device: AnyDevice, rawData: DeviceData): Promise<void> {
-        let hadFailure = false;
+    public async update(device: Device, data: DeviceUpdate): Promise<DeviceUpdateResult> {
+        const deviceLogMsg = `device: ${device.getDeviceId} -> ${JSON.stringify(data)}`;
 
-        // Queue update for later to not reject if device is busy
-        for (const attrKey of getTypedKeys(rawData)) {
-            if (undefined === await device.getAttribute(attrKey)) {
-                this.logger.warn(`device: ${device.getDeviceId} -> has no attribute named: ${attrKey}`);
-                continue;
-            }
+        try {
+            const result = await device.updateDeviceData(data);
 
-            const attrStr = rawData[attrKey];
-            const deviceLogMsg = `device: ${device.getDeviceId} -> ${attrKey} ${attrStr}`;
-
-            try {
-                await device.setAttribute(attrKey, attrStr);
+            if (result.errors.length > 0) {
+                this.logger.warn(`${deviceLogMsg} -> completed with ${result.errors.length} error(s)`);
+                for (const error of result.errors) {
+                    this.logger.warn(`  ${error.path}: ${error.message}`);
+                }
+            } else {
                 this.logger.info(`${deviceLogMsg} -> done`);
-            } catch (e: unknown) {
-                hadFailure = true;
+            }
 
+            // attributes not sent because the device started closing are no failure either
+            const closing = device.getState === DeviceState.closing || device.getState === DeviceState.closed;
+
+            if (!closing && result.errors.some(error => error.reason === 'failed')) {
+                this.countFailedUpdate(device);
+            } else {
+                this.failedMessageCountPerDevice.delete(device.getDeviceId);
+            }
+
+            return result;
+        } catch (e: unknown) {
+            // expected while the device disconnects, so not a failure
+            if (!(e instanceof DeviceClosedError)) {
                 logError(this.logger, `${deviceLogMsg} -> failed`, e);
+                this.countFailedUpdate(device);
             }
+
+            throw e;
         }
+    }
 
-        if (hadFailure) {
-            const failedMessageCount = (this.failedMessageCountPerDevice.get(device.getDeviceId) ?? 0) + 1;
-            this.failedMessageCountPerDevice.set(device.getDeviceId, failedMessageCount);
+    private countFailedUpdate(device: Device): void {
+        const failedMessageCount = (this.failedMessageCountPerDevice.get(device.getDeviceId) ?? 0) + 1;
+        this.failedMessageCountPerDevice.set(device.getDeviceId, failedMessageCount);
 
-            if (failedMessageCount % 10 === 0) {
-                this.logger.warn(`Device ${device.getDeviceId} has ${failedMessageCount} failed update attempts`);
-            }
-        } else {
-            this.failedMessageCountPerDevice.delete(device.getDeviceId);
+        if (failedMessageCount % 10 === 0) {
+            this.logger.warn(`Device ${device.getDeviceId} has ${failedMessageCount} failed update attempts`);
         }
     }
 }

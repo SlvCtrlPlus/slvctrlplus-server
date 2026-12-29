@@ -1,11 +1,9 @@
 import type { Pimple, ServiceProvider } from '@timesplinter/pimple';
 import DeviceManager from '../device/deviceManager.js';
-import SlvCtrlPlusDeviceFactory from '../device/protocol/slvCtrlPlus/slvCtrlPlusDeviceFactory.js';
 import type { Config } from 'unique-names-generator';
 import { adjectives } from 'unique-names-generator';
 import DeviceNameGenerator from '../device/deviceNameGenerator.js';
 import { starWarsNouns } from '../util/dictionary.js';
-import BufferedDeviceUpdater from '../device/updater/bufferedDeviceUpdater.js';
 import GenericDeviceUpdater from '../device/genericDeviceUpdater.js';
 import SerialDeviceTransportFactory from '../device/transport/serialDeviceTransportFactory.js';
 import DeviceProviderManager from '../device/provider/deviceProviderManager.js';
@@ -14,7 +12,6 @@ import SlvCtrlPlusSerialDeviceProvider from '../device/protocol/slvCtrlPlus/slvC
 import ButtplugIoWebsocketDeviceProvider from '../device/protocol/buttplugIo/buttplugIoWebsocketDeviceProvider.js';
 import ButtplugIoWebsocketDeviceProviderFactory
     from '../device/protocol/buttplugIo/buttplugIoWebsocketDeviceProviderFactory.js';
-import ButtplugIoDeviceFactory from '../device/protocol/buttplugIo/buttplugIoDeviceFactory.js';
 import type ServiceMap from '../serviceMap.js';
 import VirtualDeviceProvider from '../device/protocol/virtual/virtualDeviceProvider.js';
 import VirtualDeviceProviderFactory from '../device/protocol/virtual/virtualDeviceProviderFactory.js';
@@ -25,7 +22,6 @@ import RandomGeneratorVirtualDeviceLogic
 import TtsVirtualDeviceLogic from '../device/protocol/virtual/audio/ttsVirtualDeviceLogic.js';
 import Zc95SerialDeviceProvider from '../device/protocol/zc95/zc95SerialDeviceProvider.js';
 import SerialPortObserver from '../device/transport/serialPortObserver.js';
-import Zc95DeviceFactory from '../device/protocol/zc95/zc95DeviceFactory.js';
 import PiperVirtualDeviceLogic from '../device/protocol/virtual/audio/piperVirtualDeviceLogic.js';
 import { piperVirtualDeviceConfigSchema } from '../device/protocol/virtual/audio/piperVirtualDeviceConfig.js';
 import { noDeviceConfigSchema } from '../device/deviceConfig.js';
@@ -33,13 +29,11 @@ import {
     randomGeneratorVirtualDeviceConfigSchema,
 } from '../device/protocol/virtual/randomGenerator/randomGeneratorVirtualDeviceConfig.js';
 import { ttsVirtualDeviceConfigSchema } from '../device/protocol/virtual/audio/ttsVirtualDeviceConfig.js';
-import GenericVirtualDeviceLogicFactory from '../device/protocol/virtual/genericVirtualDeviceLogicFactory.js';
 import GenericDeviceProviderFactory from '../device/provider/genericDeviceProviderFactory.js';
 import EStim2bSerialDeviceProvider from '../device/protocol/estim2b/estim2bSerialDeviceProvider.js';
-import Estim2bDeviceFactory from '../device/protocol/estim2b/estim2bDeviceFactory.js';
 import BleObserver from '../device/transport/bleObserver.js';
 import AiroticDeviceProvider from '../device/protocol/airotic/airoticDeviceProvider.js';
-import AiroticDeviceFactory from '../device/protocol/airotic/airoticDeviceFactory.js';
+import DeviceFactory from '../device/deviceFactory.js';
 import type DeviceProviderFactory from '../device/provider/deviceProviderFactory.js';
 import KnownDeviceRegistry from '../device/knownDeviceRegistry.js';
 
@@ -57,7 +51,8 @@ export default class DeviceServiceProvider implements ServiceProvider<ServiceMap
                 container.get('device.manager'),
                 container.get('factory.serialPort'),
                 container.get('device.observer.serial'),
-                container.get('device.serial.factory.slvCtrlPlus'),
+                container.get('device.factory'),
+                container.get('device.knownDeviceRegistry'),
                 container.get('device.serial.transport.factory'),
                 container.get('logger.default'),
             ),
@@ -67,7 +62,9 @@ export default class DeviceServiceProvider implements ServiceProvider<ServiceMap
             'device.provider.factory.buttplugIoWebsocket',
             () => new ButtplugIoWebsocketDeviceProviderFactory(
                 container.get('device.manager'),
-                container.get('device.serial.factory.buttplugIo'),
+                container.get('device.factory'),
+                container.get('device.knownDeviceRegistry'),
+                container.get('factory.eventEmitter'),
                 container.get('logger.default'),
             ),
         );
@@ -95,38 +92,10 @@ export default class DeviceServiceProvider implements ServiceProvider<ServiceMap
             container.get('logger.default'),
         ));
 
-        container.set('device.serial.factory.slvCtrlPlus', () => new SlvCtrlPlusDeviceFactory(
+        container.set('device.factory', () => new DeviceFactory(
             container.get('factory.date'),
             container.get('factory.eventEmitter'),
-            container.get('device.knownDeviceRegistry'),
-            container.get('logger.default'),
-        ));
-
-        container.set('device.serial.factory.buttplugIo', () => new ButtplugIoDeviceFactory(
-            container.get('factory.date'),
-            container.get('factory.eventEmitter'),
-            container.get('device.knownDeviceRegistry'),
-            container.get('logger.default'),
-        ));
-
-        container.set('device.factory.zc95', () => new Zc95DeviceFactory(
-            container.get('factory.date'),
-            container.get('factory.eventEmitter'),
-            container.get('device.knownDeviceRegistry'),
-            container.get('logger.default'),
-        ));
-
-        container.set('device.factory.estim2b', () => new Estim2bDeviceFactory(
-            container.get('factory.date'),
-            container.get('factory.eventEmitter'),
-            container.get('device.knownDeviceRegistry'),
-            container.get('logger.default'),
-        ));
-
-        container.set('device.factory.airotic', () => new AiroticDeviceFactory(
-            container.get('factory.date'),
-            container.get('factory.eventEmitter'),
-            container.get('device.knownDeviceRegistry'),
+            container.get('factory.validator.schema.json'),
             container.get('logger.default'),
         ));
 
@@ -138,43 +107,22 @@ export default class DeviceServiceProvider implements ServiceProvider<ServiceMap
         ));
 
         container.set('device.virtual.factory', () => {
-            const logger = container.get('logger.default');
-
-            const genericVirtualDeviceFactory = new GenericVirtualDeviceFactory(
-                container.get('factory.date'),
-                container.get('factory.eventEmitter'),
+            return new GenericVirtualDeviceFactory(
+                container.get('device.factory'),
                 container.get('factory.validator.schema.json'),
-                logger,
-            );
-
-            genericVirtualDeviceFactory
-                .addLogicFactory(
-                    GenericVirtualDeviceLogicFactory.from(RandomGeneratorVirtualDeviceLogic, logger),
-                    randomGeneratorVirtualDeviceConfigSchema,
-                )
-                .addLogicFactory(
-                    GenericVirtualDeviceLogicFactory.from(DisplayVirtualDeviceLogic, logger),
-                    noDeviceConfigSchema,
-                )
-                .addLogicFactory(
-                    GenericVirtualDeviceLogicFactory.from(TtsVirtualDeviceLogic, logger),
-                    ttsVirtualDeviceConfigSchema,
-                )
-                .addLogicFactory(
-                    GenericVirtualDeviceLogicFactory.from(PiperVirtualDeviceLogic, logger),
-                    piperVirtualDeviceConfigSchema,
-                )
-            ;
-
-            return genericVirtualDeviceFactory;
+                container.get('logger.default'),
+            )
+                .addLogic('randomGenerator', randomGeneratorVirtualDeviceConfigSchema, config =>
+                    new RandomGeneratorVirtualDeviceLogic(config, container.get('factory.eventEmitter').create()))
+                .addLogic('display', noDeviceConfigSchema, () => new DisplayVirtualDeviceLogic())
+                .addLogic('tts', ttsVirtualDeviceConfigSchema, (config, logger) => new TtsVirtualDeviceLogic(config, logger))
+                .addLogic('piper', piperVirtualDeviceConfigSchema, async (config, logger) => PiperVirtualDeviceLogic.create(config, logger));
         });
 
         container.set('device.updater', () => {
-            const plainToClass = container.get('serializer.plainToClass');
             const logger = container.get('logger.default');
-            const deviceUpdater = new GenericDeviceUpdater(plainToClass, logger);
 
-            return new BufferedDeviceUpdater(deviceUpdater);
+            return new GenericDeviceUpdater(logger);
         });
 
         container.set('device.provider.manager', (): DeviceProviderManager => new DeviceProviderManager(
@@ -213,8 +161,10 @@ export default class DeviceServiceProvider implements ServiceProvider<ServiceMap
             container.get('factory.serialPort'),
             container.get('device.observer.serial'),
             container.get('device.serial.transport.factory'),
-            container.get('device.factory.zc95'),
+            container.get('device.factory'),
+            container.get('device.knownDeviceRegistry'),
             container.get('factory.validator.schema.json'),
+            container.get('factory.eventEmitter'),
             container.get('logger.default'),
         ));
 
@@ -224,7 +174,8 @@ export default class DeviceServiceProvider implements ServiceProvider<ServiceMap
             container.get('factory.serialPort'),
             container.get('device.observer.serial'),
             container.get('device.serial.transport.factory'),
-            container.get('device.factory.estim2b'),
+            container.get('device.factory'),
+            container.get('device.knownDeviceRegistry'),
             container.get('logger.default'),
         ));
 
@@ -232,7 +183,9 @@ export default class DeviceServiceProvider implements ServiceProvider<ServiceMap
             AiroticDeviceProvider,
             container.get('device.manager'),
             container.get('device.observer.ble'),
-            container.get('device.factory.airotic'),
+            container.get('device.factory'),
+            container.get('device.knownDeviceRegistry'),
+            container.get('factory.eventEmitter'),
             container.get('logger.default'),
         ));
 

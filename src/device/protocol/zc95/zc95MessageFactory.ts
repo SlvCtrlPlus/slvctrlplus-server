@@ -1,4 +1,3 @@
-import type { Zc95DevicePowerChannelIndex } from './zc95Device.js';
 import type { Msg, MsgAndResponseIdentifier, MsgResponse } from './zc95Protocol.js';
 import Zc95Protocol from './zc95Protocol.js';
 
@@ -95,6 +94,13 @@ export type PatternsMsgResponse = {
     Type: 'PatternList';
     Patterns: PatternDetail[];
 } & MsgResponse;
+
+export enum Zc95DevicePowerChannelIndex {
+    One = 1,
+    Two = 2,
+    Three = 3,
+    Four = 4,
+}
 
 type ChannelPowerStatus = {
     Channel: Zc95DevicePowerChannelIndex;

@@ -27,12 +27,14 @@ export class Zc95DeviceSimulator {
     private port: MockPortBinding | null = null;
 
     private readonly fwVersion: string;
+    private readonly serialNo: string | undefined;
     private readonly patterns: Zc95SimulatorPattern[];
 
     public readonly receivedCommands: Array<{ type: string; msgId: number; data: Record<string, unknown> }> = [];
 
-    public constructor(config?: { fwVersion?: string; patterns?: Zc95SimulatorPattern[] }) {
+    public constructor(config?: { fwVersion?: string; serialNo?: string; patterns?: Zc95SimulatorPattern[] }) {
         this.fwVersion = config?.fwVersion ?? 'test-v1.0';
+        this.serialNo = config?.serialNo;
         this.patterns = config?.patterns ?? [{ id: 0, name: 'Test Pattern', menuItems: [] }];
     }
 
@@ -89,9 +91,8 @@ export class Zc95DeviceSimulator {
      * Emit an unsolicited PowerStatus message, mimicking the ZC95 firmware's behaviour of
      * periodically broadcasting channel power readings without a corresponding request.
      *
-     * The device handles this in `processPowerStatusMessage` (MsgId === -1, Type === 'PowerStatus'),
-     * updates the powerChannel attributes and calls `updateLastRefresh()`, which emits
-     * `DeviceEvent.deviceRefreshed`.
+     * The device queues this message (MsgId === -1, Type === 'PowerStatus'), updates the
+     * powerChannel attributes and emits `DeviceEvent.deviceRefreshed`.
      *
      * Power values are in raw units (0–1000); the device converts them to percentages via * 0.1.
      */
@@ -108,7 +109,6 @@ export class Zc95DeviceSimulator {
         const msg = {
             Type: 'PowerStatus',
             MsgId: -1,
-            Result: 'OK',
             Channels: channels.map(c => ({
                 Channel: c.channel,
                 OutputPower: c.outputPower,
@@ -136,6 +136,7 @@ export class Zc95DeviceSimulator {
                     ZC95: this.fwVersion,
                     WsMajor: 1,
                     WsMinor: 0,
+                    ...(this.serialNo === undefined ? {} : { SerialNo: this.serialNo }),
                 };
 
             case 'GetPatterns':

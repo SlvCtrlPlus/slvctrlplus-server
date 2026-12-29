@@ -1,118 +1,106 @@
-import { DeviceAttributeModifier } from '../../../attribute/deviceAttribute.js';
-import StrDeviceAttribute from '../../../attribute/strDeviceAttribute.js';
-import VirtualDeviceLogic from '../virtualDeviceLogic.js';
 import say from 'say';
-import type VirtualDevice from '../virtualDevice.js';
-import BoolDeviceAttribute from '../../../attribute/boolDeviceAttribute.js';
-import IntDeviceAttribute from '../../../attribute/intDeviceAttribute.js';
-import { Int } from '../../../../util/numbers.js';
+import type { DeviceLogic, DeviceAttributes, UpdateHandlers } from '../../../logic/deviceLogic.js';
 import type Logger from '../../../../logging/Logger.js';
 import type { TtsVirtualDeviceConfig } from './ttsVirtualDeviceConfig.js';
+import { VIRTUAL_DEVICE_TYPE } from '../virtualDeviceType.js';
+import { ttsAttributesSchema } from './ttsAttributesSchema.js';
+import type { TtsAttributesSchema } from './ttsAttributesSchema.js';
 
-type TtsVirtualDeviceAttributes = {
-    text: StrDeviceAttribute;
-    speaking: BoolDeviceAttribute;
-    queuing: BoolDeviceAttribute;
-    queueLength: IntDeviceAttribute;
-};
+export default class TtsVirtualDeviceLogic implements DeviceLogic<TtsAttributesSchema> {
+    public readonly type = VIRTUAL_DEVICE_TYPE;
 
-export default class TtsVirtualDeviceLogic extends VirtualDeviceLogic<
-    TtsVirtualDeviceAttributes,
-    TtsVirtualDeviceConfig
-> {
-    private static readonly textAttrName: string = 'text';
-    private static readonly speakingAttrName: string = 'speaking';
-    private static readonly queuingAttrName: string = 'queuing';
-    private static readonly queueLengthAttrName: string = 'queueLength';
+    public readonly info = { deviceModel: 'tts', fwVersion: '1.0.0' };
 
-    public readonly refreshInterval = 175;
+    /** Speech progress is only read by the device when polled. */
+    public readonly pollInterval = 175;
 
-    private ttsEntries: string[] = [];
+    private readonly config: TtsVirtualDeviceConfig;
 
     private readonly logger: Logger;
 
+    private queuing = false;
+
+    private ttsEntries: string[] = [];
+
+    /** Identifies the text being spoken, so the callback of a stopped text is ignored. */
+    private currentSpeech: number | undefined;
+
+    private speechCounter = 0;
+
     public constructor(config: TtsVirtualDeviceConfig, logger: Logger) {
-        super(config);
-        this.logger = logger.child({ name: TtsVirtualDeviceLogic.name });
+        this.config = config;
+        this.logger = logger;
     }
 
-    public async refreshData(device: VirtualDevice<TtsVirtualDeviceLogic>): Promise<void> {
-        const text = (await device.getAttribute('text'))?.value;
-        const queuing = (await device.getAttribute('queuing'))?.value ?? false;
-        const speaking = (await device.getAttribute('speaking'))?.value ?? false;
+    public getAttributes(): DeviceAttributes<TtsAttributesSchema> {
+        return {
+            schema: ttsAttributesSchema,
+            values: { speaking: undefined !== this.currentSpeech, queuing: this.queuing, queueLength: this.ttsEntries.length },
+        };
+    }
 
-        if (undefined !== text) {
-            if (!queuing) {
-                this.ttsEntries = [];
-            }
-            this.ttsEntries.push(text);
-            await device.setAttribute('queueLength', Int.from(this.ttsEntries.length));
-            await device.setAttribute('text', undefined);
-        }
+    /** `queuing` first, so a text sent together with it is queued according to the new setting. */
+    public updateHandlers(): UpdateHandlers<TtsAttributesSchema> {
+        return {
+            queuing: async (queuing): Promise<void> => {
+                this.queuing = queuing;
 
-        if (0 === this.ttsEntries.length) {
+                return Promise.resolve();
+            },
+            // text is write-only: it's queued, not part of the values
+            text: async (text): Promise<void> => {
+                if (!this.queuing) {
+                    this.ttsEntries = [];
+                    this.stopSpeaking();
+                }
+
+                this.ttsEntries.push(text);
+                this.speakNext();
+
+                return Promise.resolve();
+            },
+        };
+    }
+
+    public async close(): Promise<void> {
+        this.ttsEntries = [];
+        this.stopSpeaking();
+
+        return Promise.resolve();
+    }
+
+    private speakNext(): void {
+        if (undefined !== this.currentSpeech) {
             return;
         }
 
-        if (!queuing) {
-            say.stop();
-        } else if (speaking) {
-            return; // already speaking, so don't do anything
-        }
-
-        await device.setAttribute('speaking', true);
-
-        const voice = this.config.voice;
         const textToSpeak = this.ttsEntries.shift();
 
         if (undefined === textToSpeak) {
-            await device.setAttribute('queueLength', Int.from(this.ttsEntries.length));
             return;
         }
 
-        say.speak(textToSpeak, voice, 1, (err: string) => {
+        const speech = ++this.speechCounter;
+        this.currentSpeech = speech;
+
+        say.speak(textToSpeak, this.config.voice, 1, (err: string) => {
             if (err) {
                 this.logger.error(`Could not speak text: ${err}`);
             }
 
-            device.setAttribute('speaking', false)
-                .catch((e: unknown) => this.logger.error('Could not set attribute "speaking" to false', e));
+            if (speech === this.currentSpeech) {
+                this.currentSpeech = undefined;
+                this.speakNext();
+            }
         });
-        await device.setAttribute('queueLength', Int.from(this.ttsEntries.length));
     }
 
-    public override configureAttributes(): TtsVirtualDeviceAttributes {
-        const textAttr = StrDeviceAttribute.create(
-            TtsVirtualDeviceLogic.textAttrName, 'Text', DeviceAttributeModifier.writeOnly,
-        );
+    private stopSpeaking(): void {
+        if (undefined === this.currentSpeech) {
+            return;
+        }
 
-        const speakingAttr = BoolDeviceAttribute.createInitialized(
-            TtsVirtualDeviceLogic.speakingAttrName,
-            'Currently speaking',
-            DeviceAttributeModifier.readOnly,
-            false,
-        );
-
-        const queuingAttr = BoolDeviceAttribute.createInitialized(
-            TtsVirtualDeviceLogic.queuingAttrName,
-            'Queuing enabled',
-            DeviceAttributeModifier.readWrite,
-            false,
-        );
-
-        const queueLengthAttr = IntDeviceAttribute.createInitialized(
-            TtsVirtualDeviceLogic.queueLengthAttrName,
-            'Queue length',
-            DeviceAttributeModifier.readOnly,
-            undefined,
-            Int.ZERO,
-        );
-
-        return {
-            text: textAttr,
-            speaking: speakingAttr,
-            queuing: queuingAttr,
-            queueLength: queueLengthAttr,
-        };
+        this.currentSpeech = undefined;
+        say.stop();
     }
 }

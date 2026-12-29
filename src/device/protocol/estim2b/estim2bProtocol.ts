@@ -68,14 +68,18 @@ export default class EStim2bProtocol implements DeviceProtocol<EStim2bProtocolMe
     private static readonly commandSetPowerZero = 'K';
     private static readonly commandReset = 'E';
     private static readonly deviceInternalPrecisionFactor = 2;
-    private static readonly minModeIndex = 0;
-    private static readonly maxModeIndex = 16;
+    // Modes 14-16 (microphone, stereo, tickle) are documented as well, but they can't be selected.
+    private static readonly minModeIndex: number = EStim2bMode.pulse;
+    private static readonly maxModeIndex: number = EStim2bMode.training;
     private static readonly minPulseValue = 2;
     private static readonly maxPulseValue = 100;
     private static readonly minPowerValue = 0;
     private static readonly maxPowerValue = 99;
 
     private static readonly isEStim2PowerMode = (value: string): value is EStim2PowerMode => 'H' === value || 'L' === value;
+
+    private static readonly isEStim2bMode = (value: number): value is EStim2bMode =>
+        value >= EStim2bProtocol.minModeIndex && value <= EStim2bProtocol.maxModeIndex;
 
     public encode(message: InferMessage<EStim2bProtocolMessage>): Buffer {
         return Buffer.from(message, 'utf-8');
@@ -203,6 +207,15 @@ export default class EStim2bProtocol implements DeviceProtocol<EStim2bProtocolMe
                 error: {
                     type: 'invalid_frame',
                     reason: `Expected power mode to be 'H' or 'L', got '${powerMode}' (${response})`,
+                },
+            };
+        }
+
+        if (!this.isEStim2bMode(currentMode)) {
+            return {
+                error: {
+                    type: 'invalid_frame',
+                    reason: `Expected mode between ${EStim2bProtocol.minModeIndex} and ${EStim2bProtocol.maxModeIndex}, got '${currentMode}' (${response})`,
                 },
             };
         }

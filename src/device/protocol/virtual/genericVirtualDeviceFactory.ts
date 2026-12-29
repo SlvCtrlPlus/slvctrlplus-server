@@ -1,106 +1,79 @@
 import type { Static, TObject } from '@sinclair/typebox';
-import type { AnyVirtualDeviceLogic, ExtractConfig } from './virtualDeviceLogic.js';
-import type DateFactory from '../../../factory/dateFactory.js';
 import type JsonSchemaValidatorFactory from '../../../schemaValidation/JsonSchemaValidatorFactory.js';
 import type KnownDevice from '../../../settings/knownDevice.js';
-import type { AnyVirtualDevice } from './virtualDevice.js';
-import VirtualDevice from './virtualDevice.js';
-import type VirtualDeviceFactory from './virtualDeviceFactory.js';
-import type VirtualDeviceLogicFactory from './virtualDeviceLogicFactory.js';
 import type Logger from '../../../logging/Logger.js';
-import type EventEmitterFactory from '../../../factory/eventEmitterFactory.js';
+import type VirtualDeviceFactory from './virtualDeviceFactory.js';
+import type Device from '../../device.js';
+import type { AnyDeviceLogic } from '../../logic/deviceLogic.js';
+import type DeviceFactory from '../../deviceFactory.js';
 import { JSON_INDENTION_SPACES } from '../../../util/numbers.js';
-
-type LogicFactoryAndConfigTuple<TLogic extends AnyVirtualDeviceLogic, TConfigSchema extends TObject> = {
-    deviceLogicFactory: VirtualDeviceLogicFactory<TLogic>;
-    deviceConfigSchema: TConfigSchema & (
-        Static<TConfigSchema> extends ExtractConfig<TLogic>
-            ? ExtractConfig<TLogic> extends Static<TConfigSchema>
-                ? unknown
-                : never
-            : never
-        );
-};
+import { logError } from '../../../util/error.js';
 
 export default class GenericVirtualDeviceFactory implements VirtualDeviceFactory {
-    private readonly dateFactory: DateFactory;
-
-    private readonly eventEmitterFactory: EventEmitterFactory;
+    private readonly deviceFactory: DeviceFactory;
 
     private readonly jsonSchemaValidatorFactory: JsonSchemaValidatorFactory;
 
-    private readonly logicFactories = new Map<string, LogicFactoryAndConfigTuple<AnyVirtualDeviceLogic, TObject>>();
-
     private readonly logger: Logger;
 
+    /** By the type of the known device, e.g. `tts`. They check the config before they create the logic. */
+    private readonly logics = new Map<string, (config: unknown, logger: Logger) => Promise<AnyDeviceLogic>>();
+
     public constructor(
-        dateFactory: DateFactory,
-        eventemitterFactory: EventEmitterFactory,
+        deviceFactory: DeviceFactory,
         jsonSchemaValidatorFactory: JsonSchemaValidatorFactory,
         logger: Logger,
     ) {
-        this.dateFactory = dateFactory;
-        this.eventEmitterFactory = eventemitterFactory;
+        this.deviceFactory = deviceFactory;
         this.jsonSchemaValidatorFactory = jsonSchemaValidatorFactory;
         this.logger = logger;
     }
 
-    public addLogicFactory<
-        TLogic extends AnyVirtualDeviceLogic,
-        TConfigSchema extends TObject,
-    >(
-        virtualDeviceLogicFactory: LogicFactoryAndConfigTuple<TLogic, TConfigSchema>['deviceLogicFactory'],
-        deviceConfigSchema: LogicFactoryAndConfigTuple<TLogic, TConfigSchema>['deviceConfigSchema'],
+    /** @param type the type of the known devices `createLogic` is for, e.g. `tts` */
+    public addLogic<TConfigSchema extends TObject>(
+        type: string,
+        configSchema: TConfigSchema,
+        createLogic: (config: Static<TConfigSchema>, logger: Logger) => AnyDeviceLogic | Promise<AnyDeviceLogic>,
     ): this {
-        this.logicFactories.set(virtualDeviceLogicFactory.forDeviceType(), {
-            deviceLogicFactory: virtualDeviceLogicFactory,
-            deviceConfigSchema,
-        });
+        if (this.logics.has(type)) {
+            throw new Error(`There is already a logic for virtual devices of type '${type}'`);
+        }
+
+        this.logics.set(type, async (config, logger) => createLogic(this.validateConfig(configSchema, config), logger));
 
         return this;
     }
 
-    public async create(knownDevice: KnownDevice, provider: string): Promise<AnyVirtualDevice> {
-        return new Promise<AnyVirtualDevice>(resolve => {
-            const factoryName = `${GenericVirtualDeviceFactory.capitalizeFirstLetter(knownDevice.type)}VirtualDeviceLogic`;
-            const factory = this.logicFactories.get(factoryName);
+    public async create(knownDevice: KnownDevice, provider: string): Promise<Device> {
+        const createLogic = this.logics.get(knownDevice.type);
 
-            if (undefined === factory) {
-                throw new Error(`Could not find a factory for virtual device logic '${factoryName}'`);
-            }
+        if (undefined === createLogic) {
+            throw new Error(`Unknown virtual device type '${knownDevice.type}'`);
+        }
 
-            const jsonSchemaValidator = this.jsonSchemaValidatorFactory.create(factory.deviceConfigSchema);
-            const isConfigValid = jsonSchemaValidator.validate(knownDevice.config);
+        const logic = await createLogic(knownDevice.config, this.logger.child({ name: `${knownDevice.type}.${knownDevice.id}` }));
 
-            if (!isConfigValid) {
-                const validationErrors = jsonSchemaValidator.getValidationErrors();
+        try {
+            return this.deviceFactory.create(knownDevice, provider, logic);
+        } catch (e: unknown) {
+            await logic.close().catch((closeError: unknown) => logError(this.logger, `Could not close virtual device '${knownDevice.name}'`, closeError));
+
+            throw e;
+        }
+    }
+
+    private validateConfig<TConfigSchema extends TObject>(configSchema: TConfigSchema, config: unknown): Static<TConfigSchema> {
+        const validator = this.jsonSchemaValidatorFactory.create(configSchema);
+
+        try {
+            if (!validator.validate(config)) {
+                const validationErrors = validator.getValidationErrors();
                 throw new Error(`Config for device is not valid: ${JSON.stringify(validationErrors, null, JSON_INDENTION_SPACES)}`);
             }
 
-            const deviceLogic = factory.deviceLogicFactory.create(knownDevice.config);
-
-            const device = new VirtualDevice(
-                {
-                    deviceId: knownDevice.id,
-                    deviceName: knownDevice.name,
-                    provider: provider,
-                    connectedSince: this.dateFactory.now(),
-                    controllable: false,
-                },
-                '1.0.0',
-                knownDevice.type,
-                knownDevice.config,
-                deviceLogic,
-                this.eventEmitterFactory.create(),
-                this.logger,
-            );
-
-            resolve(device);
-        });
-    }
-
-    private static capitalizeFirstLetter(str: string): string {
-        if (!str) return '';
-        return str.charAt(0).toUpperCase() + str.slice(1);
+            return config;
+        } finally {
+            validator.dispose();
+        }
     }
 }

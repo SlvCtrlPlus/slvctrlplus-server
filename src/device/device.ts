@@ -1,32 +1,44 @@
 import { Exclude, Expose } from 'class-transformer';
+import { ValuePointer } from '@sinclair/typebox/value';
 import DeviceState from './deviceState.js';
-import type { AttributeValue } from './attribute/deviceAttribute.js';
-import type DeviceAttribute from './attribute/deviceAttribute.js';
-import type { AnyDeviceConfig, NoDeviceConfig } from './deviceConfig.js';
 import type { EventEmitter } from 'events';
 import type { DeviceId } from './deviceId.js';
-import type { JsonObject } from '../types.js';
-import type { DropFirst } from '../types.js';
 import type Logger from '../logging/Logger.js';
+import type AttributesValidator from './attribute/attributesValidator.js';
+import type { AttributeError } from './attribute/attributesValidator.js';
+import { readOnlyErrors } from './attribute/attributeSchema.js';
+import { SequentialTaskQueue } from '@timesplinter/sequential-task-queue';
+import DeviceClosedError from './deviceClosedError.js';
+import type { AnyDeviceLogic, DeviceAttributes, DeviceInfo, DeviceNotification, DeviceNotifications } from './logic/deviceLogic.js';
+import type DeviceReadableTransport from './transport/deviceReadableTransport.js';
+import type { TransportInfo } from './transport/deviceReadableTransport.js';
+import type { DropFirst } from '../types.js';
+import { logError } from '../util/error.js';
+import { pointerTo } from '../util/jsonPointer.js';
+import { deepMerge } from '../util/objects.js';
+import { normalizeError } from '../util/typeUtils.js';
 
-// An attribute value can be DeviceAttribute or undefined because we want to allow Partial<>
-export type DeviceAttributes = Record<string, DeviceAttribute | undefined>;
+/** An update as sent by a client: the attributes to change, not checked against the schema of the device yet. */
+export type DeviceUpdate = Record<string, unknown>;
 
-export type DeviceNotifications = JsonObject;
-export type NoDeviceNotifications = Record<never, never>;
-type AnyDeviceNotifications = JsonObject;
+/** Whether an update received from a client has the shape of an update: an object of attribute values. */
+export const isDeviceUpdate = (value: unknown): value is DeviceUpdate =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
 
-export type AttributeKeyOf<A extends DeviceAttributes> = keyof A & string;
-export type AttributeValueOf<A extends DeviceAttributes, K extends AttributeKeyOf<A>> =
-    NonNullable<A[K]>['value'];
+/** `invalid`: nothing was sent for the attribute. `failed`: the device couldn't apply it. */
+type DeviceUpdateErrorReason = 'invalid' | 'failed';
 
-export type DeviceAttributeOf<T extends DeviceAttributes> = {
-    [K in AttributeKeyOf<T>]: T[K] & { name: K }
-}[AttributeKeyOf<T>];
+type DeviceUpdateError = AttributeError & { reason: DeviceUpdateErrorReason };
 
-export type DeviceData<T extends DeviceAttributes = DeviceAttributes> = {
-    [K in AttributeKeyOf<T>]: AttributeValueOf<T, K>;
+export type DeviceUpdateResult = {
+    /** The attribute values after the update. */
+    values: DeviceAttributes['values'];
+    /** JSON pointers of the applied attributes. */
+    applied: string[];
+    errors: DeviceUpdateError[];
 };
+
+export type AnyDeviceNotification = DeviceNotification<DeviceNotifications>;
 
 export type DeviceError = {
     reason: string;
@@ -39,44 +51,28 @@ export enum DeviceEvent {
     deviceNotification = 'deviceNotification',
 }
 
-type DeviceNotification<TNotifications extends DeviceNotifications> =
-    { [K in keyof TNotifications & string]: { type: K, data: TNotifications[K] } }[keyof TNotifications & string];
-
-export type AnyDeviceNotification = DeviceNotification<AnyDeviceNotifications>;
-
-export type DeviceEventMap<
-    TDevice extends AnyDevice,
-    TNotifications extends DeviceNotifications,
-> = {
-    [DeviceEvent.deviceRefreshed]: [device: TDevice];
-    [DeviceEvent.deviceDisconnected]: [device: TDevice];
-    [DeviceEvent.deviceNotification]: [device: TDevice, notification: DeviceNotification<TNotifications>];
+type DeviceEventMap = {
+    [DeviceEvent.deviceRefreshed]: [device: Device];
+    [DeviceEvent.deviceDisconnected]: [device: Device];
+    [DeviceEvent.deviceNotification]: [device: Device, notification: AnyDeviceNotification];
 };
 
-export type WithUntypedAttributes<D extends AnyDevice> = Omit<D, 'setAttribute'> & {
-    // Method syntax: this is the AnyDevice type-erasure boundary, and needs to structurally accept
-    // any concrete device's narrower generic-keyed setAttribute. Property syntax would check
-    // parameters contravariantly and break that (see AiroticDevice/Zc95Device/etc. assignability).
-    // eslint-disable-next-line @typescript-eslint/method-signature-style
-    setAttribute(attributeName: string, value: AttributeValue): Promise<AttributeValue>;
-};
-
-export type AnyDevice = WithUntypedAttributes<Device>;
-
-export type DeviceInfo = {
+/** How the server knows and lists the device. */
+export type DeviceRegistrationInfo = {
     deviceId: DeviceId;
     deviceName: string;
     provider: string;
     connectedSince: Date;
-    controllable: boolean;
 };
 
+/**
+ * A connected device. Its attributes are owned by its logic, which talks to the hardware (see `DeviceLogic`); the device
+ * doesn't store them. It calls the logic one call at a time.
+ *
+ * Not typed by its schema: the types are checked in the logic, the device checks values against the schema at runtime.
+ */
 @Exclude()
-export default abstract class Device<
-    TAttributes extends DeviceAttributes = DeviceAttributes,
-    TNotifications extends DeviceNotifications = NoDeviceNotifications,
-    TConfig extends AnyDeviceConfig = NoDeviceConfig,
-> {
+export default class Device {
     @Expose()
     protected readonly deviceId: DeviceId;
 
@@ -96,43 +92,48 @@ export default abstract class Device<
     protected errorInfo: DeviceError | undefined;
 
     @Expose()
-    protected readonly type: string | undefined; // This field is only here to expose it explicitly
-
-    @Expose()
-    protected readonly controllable: boolean;
-
-    @Expose()
     protected lastRefresh: Date | undefined;
 
-    @Expose()
-    protected attributes: TAttributes;
+    private readonly logic: AnyDeviceLogic;
 
-    @Expose()
-    protected readonly config: TConfig;
+    private readonly logger: Logger;
 
-    protected readonly logger: Logger;
+    /** The connection to the device, if it has one. Closed after the logic; the device closes when it closes. */
+    private readonly transport: DeviceReadableTransport | undefined;
+
+    private readonly attributesValidator: AttributesValidator;
+
+    /** About values not matching the schema, so it's logged once and not on every refresh. */
+    private lastWarning = '';
 
     private closePromise?: Promise<void>;
 
+    /** Runs updates, refreshes, changes reported by the logic and the close of this device one after the other. */
+    private readonly operationQueue: SequentialTaskQueue = new SequentialTaskQueue();
+
     private readonly eventEmitter: EventEmitter;
 
-    protected constructor(
-        deviceInfo: DeviceInfo,
-        attributes: TAttributes,
-        config: TConfig,
+    public constructor(
+        registrationInfo: DeviceRegistrationInfo,
+        logic: AnyDeviceLogic,
+        attributesValidator: AttributesValidator,
         eventEmitter: EventEmitter,
         logger: Logger,
+        transport?: DeviceReadableTransport,
     ) {
-        this.deviceId = deviceInfo.deviceId;
-        this.deviceName = deviceInfo.deviceName;
-        this.provider = deviceInfo.provider;
-        this.connectedSince = deviceInfo.connectedSince;
-        this.controllable = deviceInfo.controllable;
-        this.attributes = attributes;
-        this.config = config;
+        this.deviceId = registrationInfo.deviceId;
+        this.deviceName = registrationInfo.deviceName;
+        this.provider = registrationInfo.provider;
+        this.connectedSince = registrationInfo.connectedSince;
+        this.logic = logic;
+        this.attributesValidator = attributesValidator;
         this.eventEmitter = eventEmitter;
-        this.logger = logger.child({ name: `${new.target.name}.${deviceInfo.deviceId}` });
+        this.logger = logger.child({ name: `${Device.name}.${registrationInfo.deviceId}` });
         this.state = DeviceState.ready;
+        this.transport = transport;
+        this.warnIfReportedInvalid();
+        this.listenToLogic();
+        this.listenToTransport();
     }
 
     public get getDeviceId(): DeviceId {
@@ -147,13 +148,8 @@ export default abstract class Device<
         return this.provider;
     }
 
-    public get isControllable(): boolean {
-        return this.controllable;
-    }
-
-    // eslint-disable-next-line @typescript-eslint/class-methods-use-this
     public get getRefreshInterval(): number | undefined {
-        return undefined;
+        return this.logic.pollInterval;
     }
 
     public get getState(): DeviceState {
@@ -162,26 +158,14 @@ export default abstract class Device<
 
     public async refresh(): Promise<void>
     {
-        if (this.state === DeviceState.closed || this.state === DeviceState.closing) {
-            throw new Error('Cannot refresh device as it is closed or closing');
-        }
-
-        await this.doRefresh();
-
-        this.updateLastRefresh();
+        return this.operationQueue.push(async () => this.performRefresh());
     }
 
-    /**
-     * Get attribute by key
-     * @param key The attribute key
-     * @returns attribute value or undefined if attribute is not found. And attribute potentially cannot be found
-     * if the generic attribute type of this class happens to be a/wrapped in a Partial
-     */
-    public async getAttribute<K extends AttributeKeyOf<TAttributes>>(key: K): Promise<TAttributes[K] | undefined> {
-        return Promise.resolve(this.attributes[key]);
+    public getDeviceData(): DeviceAttributes['values'] {
+        return structuredClone(this.attributes.values);
     }
 
-    public on<K extends DeviceEvent>(event: K, listener: (...args: DeviceEventMap<this, TNotifications>[K]) => void): void
+    public on<K extends DeviceEvent>(event: K, listener: (...args: DeviceEventMap[K]) => void): void
     {
         this.eventEmitter.on(event, listener);
     }
@@ -192,52 +176,263 @@ export default abstract class Device<
             return this.closePromise;
         }
 
+        // closing right away, so updates and refreshes still waiting in the queue are rejected without being applied
         this.state = DeviceState.closing;
-        this.closePromise = this.performClose();
+        this.closePromise = this.operationQueue.push(async () => this.performClose());
 
         return this.closePromise;
     }
 
-    public abstract setAttribute<K extends AttributeKeyOf<TAttributes>>(
-        attributeName: K,
-        value: AttributeValueOf<TAttributes, K>
-    ): Promise<AttributeValueOf<TAttributes, K>>;
-
-    // eslint-disable-next-line @typescript-eslint/class-methods-use-this
-    protected async doRefresh(): Promise<void> {
-        // no-op
+    /**
+     * Apply a partial attribute update. Updates are queued and run one after the other.
+     *
+     * The attributes are applied one by one, in the order of the logic's `updateHandlers()`:
+     * 1. Not an attribute of the current schema, or read-only → error `invalid`, nothing sent
+     * 2. Value doesn't match the current schema → error `invalid`, nothing sent
+     * 3. Run its handler (device is busy meanwhile). Throws → error `failed`, otherwise applied
+     * 4. The next attribute is checked against the schema the device has then
+     *
+     * Attributes without a handler → error `invalid`. Attributes whose turn comes after a close started → error
+     * `failed`, nothing sent. In the error state, all attributes → error `failed`, nothing sent.
+     * @throws DeviceClosedError if the device is closing or closed when the update's turn comes.
+     */
+    public async updateDeviceData(update: DeviceUpdate): Promise<DeviceUpdateResult> {
+        return this.operationQueue.push(async () => this.performUpdate(update));
     }
 
-    // eslint-disable-next-line @typescript-eslint/class-methods-use-this
-    protected async doClose(): Promise<void>
+    /** Identifies the protocol of the device, e.g. `zc95`. */
+    @Expose()
+    protected get type(): string {
+        return this.logic.type;
+    }
+
+    /** The JSON Schema of the current attributes (shape, validation, metadata) and their values. */
+    @Expose()
+    protected get attributes(): DeviceAttributes {
+        return this.logic.getAttributes();
+    }
+
+    /** What the device tells about itself, e.g. `{ fwVersion: '1.2.3' }`. Differs per protocol. */
+    @Expose()
+    protected get info(): DeviceInfo {
+        return this.logic.info;
+    }
+
+    /** e.g. `{ type: 'ble', rssi: -90 }`, none for devices without a transport of their own. */
+    @Expose({ name: 'transport' })
+    protected get transportInfo(): TransportInfo | undefined {
+        return this.transport?.getInfo();
+    }
+
+    private get isClosingOrClosed(): boolean {
+        return this.state === DeviceState.closing || this.state === DeviceState.closed;
+    }
+
+    private listenToLogic(): void {
+        this.logic.events?.on('attributesChanged', () => this.enqueueChange());
+        this.logic.events?.on('failure', reason => this.enqueueChange(() => this.setError(reason)));
+        this.logic.events?.on('recovery', () => this.enqueueChange(() => this.clearError()));
+        this.logic.events?.on('notification', notification => {
+            this.emit(DeviceEvent.deviceNotification, notification);
+        });
+        this.logic.events?.on('disconnect', () => this.closeUnawaited('Error closing device after it disconnected'));
+    }
+
+    private listenToTransport(): void {
+        this.transport?.onClose(() => this.closeUnawaited('Error closing device after transport close'));
+        this.transport?.onInfoChange?.(() => this.enqueueChange());
+    }
+
+    /** The close is queued behind the running operation, which therefore must not wait for it. */
+    private closeUnawaited(errorMessage: string): void {
+        this.close().catch((e: unknown) => logError(this.logger, errorMessage, e));
+    }
+
+    private emit<K extends DeviceEvent>(eventName: K, ...args: DropFirst<DeviceEventMap[K]>): void
     {
-        // no-op
+        this.eventEmitter.emit(eventName, this, ...args);
     }
 
-    protected updateLastRefresh(): void
+    /**
+     * Something changed without a call of the device: once it's its turn, `apply` it and
+     * announce the device. Skipped if the device is closing or closed; failures are logged.
+     */
+    private enqueueChange(apply?: () => void): void {
+        this.operationQueue.push(() => {
+            if (this.isClosingOrClosed) {
+                return;
+            }
+
+            apply?.();
+            this.warnIfReportedInvalid();
+            this.updateLastRefresh();
+        }).catch((e: unknown) => logError(this.logger, 'Could not handle a change of the device', e));
+    }
+
+    private updateLastRefresh(): void
     {
         this.lastRefresh = new Date();
         this.emit(DeviceEvent.deviceRefreshed);
     }
 
-    protected emit<K extends DeviceEvent>(eventName: K, ...args: DropFirst<DeviceEventMap<this, TNotifications>[K]>): boolean
-    {
-        return this.eventEmitter.emit(eventName, this, ...args);
+    private async performRefresh(): Promise<void> {
+        if (this.isClosingOrClosed) {
+            throw new DeviceClosedError('Cannot refresh device as it is closed or closing');
+        }
+
+        if (this.state === DeviceState.error) {
+            return;
+        }
+
+        try {
+            await this.logic.poll?.();
+        } finally {
+            // also if it failed, as changes made before the failure are kept
+            this.warnIfReportedInvalid();
+            this.updateLastRefresh();
+        }
     }
 
-    protected isAttributePresent(
-        attr: TAttributes[keyof TAttributes],
-    ): attr is DeviceAttributeOf<TAttributes> {
-        return typeof attr === 'object' && 'name' in attr && Object.keys(this.attributes).includes(attr.name);
+    private async performUpdate(update: DeviceUpdate): Promise<DeviceUpdateResult> {
+        if (this.isClosingOrClosed) {
+            throw new DeviceClosedError('Cannot update device as it is closed or closing');
+        }
+
+        // the attributes not handled yet, what's left after all handlers ran can't be written; `undefined` counts as not sent
+        const pending = new Map(Object.entries(update).filter(([, value]) => value !== undefined));
+        const applied: string[] = [];
+        const errors: DeviceUpdateError[] = [];
+
+        if (this.state === DeviceState.error) {
+            const message = `not sent, the device has an error: ${this.errorInfo?.reason ?? 'unknown'}`;
+
+            return {
+                values: this.getDeviceData(),
+                applied,
+                errors: [...pending.keys()].map(key => ({ path: pointerTo(key), reason: 'failed', message })),
+            };
+        }
+
+        this.state = DeviceState.busy;
+
+        try {
+            for (const [key, handler] of Object.entries(this.logic.updateHandlers())) {
+                const value = pending.get(key);
+
+                if (value === undefined) {
+                    continue;
+                }
+
+                pending.delete(key);
+
+                const path = pointerTo(key);
+
+                if (undefined !== this.closePromise) {
+                    errors.push({ path, reason: 'failed', message: 'not sent, the device is closing' });
+                    continue;
+                }
+
+                if (!this.isValueFor(handler, key, value)) {
+                    errors.push(...this.checkUpdate(key, value).map(error => ({ ...error, reason: 'invalid' as const })));
+                    continue;
+                }
+
+                try {
+                    await handler(value);
+                    applied.push(path);
+                } catch (e: unknown) {
+                    errors.push({ path, reason: 'failed', message: normalizeError(e).message });
+                }
+
+                // also if it failed, as changes made before the failure are kept
+                this.warnIfReportedInvalid();
+            }
+        } finally {
+            // a close started meanwhile keeps its state
+            if (undefined === this.closePromise) {
+                this.state = DeviceState.ready;
+            }
+        }
+
+        // no handler, so none of them can be written: only find out why
+        for (const [key, value] of pending) {
+            const reasons = this.checkUpdate(key, value);
+
+            if (reasons.length === 0) {
+                reasons.push({ path: pointerTo(key), message: 'can not be written' });
+            }
+
+            errors.push(...reasons.map(error => ({ ...error, reason: 'invalid' as const })));
+        }
+
+        this.updateLastRefresh();
+
+        return {
+            values: this.getDeviceData(),
+            applied,
+            errors,
+        };
     }
 
     private async performClose(): Promise<void>
     {
         try {
-            await this.doClose();
+            try {
+                await this.logic.close();
+            } finally {
+                await this.transport?.close();
+            }
         } finally {
+            this.attributesValidator.dispose();
             this.state = DeviceState.closed;
             this.emit(DeviceEvent.deviceDisconnected);
         }
+    }
+
+    /**
+     * Whether `handler`, the one of attribute `key`, can take `value`: the type it takes is derived from the schema checked
+     * here. The compiler can't verify that, it relies on this check.
+     */
+    private isValueFor<T>(handler: (value: T) => Promise<void>, key: string, value: unknown): value is T {
+        return this.checkUpdate(key, value).length === 0;
+    }
+
+    /**
+     * What's wrong with `value`, sent by a client for attribute `key`. It's checked as part of the current values, as nested
+     * values may be sent partially.
+     */
+    private checkUpdate(key: string, value: unknown): AttributeError[] {
+        const { schema, values } = this.attributes;
+        const sent = { [key]: value };
+        const patched = { ...values, [key]: deepMerge(values[key], value) };
+        const notWritable = readOnlyErrors({ schema, values: sent });
+
+        if (notWritable.length > 0) {
+            return notWritable;
+        }
+
+        // only errors about what was sent: a wrong value the device reported must not block the update
+        return this.attributesValidator.check({ schema, values: patched }).filter(({ path }) => ValuePointer.Has(sent, path));
+    }
+
+    /** The values are what the device has, so they're used also if they don't match the schema: only a warning. */
+    private warnIfReportedInvalid(): void {
+        const warning = this.attributesValidator.check(this.attributes).map(({ path, message }) => `${path} ${message}`).join(', ');
+
+        if ('' !== warning && warning !== this.lastWarning) {
+            this.logger.warn(`Device data does not match the schema: ${warning}`);
+        }
+
+        this.lastWarning = warning;
+    }
+
+    private setError(reason: string): void {
+        this.state = DeviceState.error;
+        this.errorInfo = { reason, occurredAt: new Date() };
+    }
+
+    private clearError(): void {
+        this.state = DeviceState.ready;
+        this.errorInfo = undefined;
     }
 }

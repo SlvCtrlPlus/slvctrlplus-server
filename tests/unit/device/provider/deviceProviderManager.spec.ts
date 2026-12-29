@@ -5,13 +5,13 @@ import DeviceProviderManager from '../../../../src/device/provider/deviceProvide
 import DeviceProviderFactory from '../../../../src/device/provider/deviceProviderFactory.js';
 import DeviceProvider, { AnyDeviceProvider } from '../../../../src/device/provider/deviceProvider.js';
 import DeviceManager, { DeviceDetectionInfo } from '../../../../src/device/deviceManager.js';
-import { AnyDevice } from '../../../../src/device/device.js';
+import type Device from '../../../../src/device/device.js';
 import Logger from '../../../../src/logging/Logger.js';
 import Settings from '../../../../src/settings/settings.js';
 import DeviceSource from '../../../../src/settings/deviceSource.js';
 import { JsonObject } from '../../../../src/types.js';
 
-class RecordingDeviceProvider extends DeviceProvider<DeviceDetectionInfo, AnyDevice>
+class RecordingDeviceProvider extends DeviceProvider<DeviceDetectionInfo>
 {
     public startCalls = 0;
     public stopCalls = 0;
@@ -49,8 +49,8 @@ class RecordingDeviceProvider extends DeviceProvider<DeviceDetectionInfo, AnyDev
         return false;
     }
 
-    protected createDevice(_deviceDetectionInfo: DeviceDetectionInfo): Promise<AnyDevice> {
-        return Promise.resolve(mock<AnyDevice>());
+    protected createDevice(_deviceDetectionInfo: DeviceDetectionInfo): Promise<Device> {
+        return Promise.resolve(mock<Device>());
     }
 }
 

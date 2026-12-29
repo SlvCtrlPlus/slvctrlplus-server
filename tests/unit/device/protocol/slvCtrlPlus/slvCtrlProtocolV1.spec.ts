@@ -1,13 +1,9 @@
 import {describe, it, expect} from "vitest";
-import {DeviceAttributeModifier} from "../../../../../src/device/attribute/deviceAttribute.js";
-import BoolDeviceAttribute from "../../../../../src/device/attribute/boolDeviceAttribute.js";
-import IntRangeDeviceAttribute from "../../../../../src/device/attribute/intRangeDeviceAttribute.js";
-import IntDeviceAttribute from "../../../../../src/device/attribute/intDeviceAttribute.js";
-import ListDeviceAttribute from "../../../../../src/device/attribute/listDeviceAttribute.js";
-import StrDeviceAttribute from "../../../../../src/device/attribute/strDeviceAttribute.js";
-import FloatDeviceAttribute from "../../../../../src/device/attribute/floatDeviceAttribute.js";
+import { Kind, TypeGuard } from '@sinclair/typebox';
 import SlvCtrlProtocolV1 from '../../../../../src/device/protocol/slvCtrlPlus/slvCtrlProtocolV1.js';
-import { Int } from '../../../../../src/util/numbers.js';
+import { Ajv2020 } from 'ajv/dist/2020.js';
+import JsonSchemaValidatorFactory from '../../../../../src/schemaValidation/JsonSchemaValidatorFactory.js';
+import { registerAttributeSchemaKeywords } from '../../../../../src/device/attribute/attributeSchemaKeywords.js';
 import { expectToBeErrorDecodeResult, expectToBeSuccessfulDecodeResult } from '../../../helper/protocol.js';
 import { SlvCtrlProtocolCommand } from '../../../../../src/device/protocol/slvCtrlPlus/slvCtrlProtocol.js';
 
@@ -57,48 +53,62 @@ describe('slvCtrlProtocolV1', () => {
 
         expectToBeSuccessfulDecodeResult(decodedResponse);
 
-        const result = protocol.getAttributes(decodedResponse.message.data);
+        const schema = protocol.parseAttributesSchema(decodedResponse.message.data);
 
         // Assert
-        expect(Object.keys(result).length).toBe(8);
+        expect(TypeGuard.IsObject(schema)).toBe(true);
 
-        expect(result.connected).toBeInstanceOf(BoolDeviceAttribute);
-        expect(result.connected?.name).toBe('connected');
-        expect(result.connected?.modifier).toBe(DeviceAttributeModifier.readOnly);
+        if (!TypeGuard.IsObject(schema)) {
+            return;
+        }
 
-        expect(result.adc).toBeInstanceOf(BoolDeviceAttribute);
-        expect(result.adc?.name).toBe('adc');
-        expect(result.adc?.modifier).toBe(DeviceAttributeModifier.readWrite);
+        const { properties: props } = schema;
+        expect(Object.keys(props).length).toBe(8);
 
-        expect(result.mode).toBeInstanceOf(IntRangeDeviceAttribute);
-        expect(result.mode?.name).toBe('mode');
-        expect(result.mode?.modifier).toBe(DeviceAttributeModifier.readWrite);
-        expect((result.mode as IntRangeDeviceAttribute).min).toBe(118);
-        expect((result.mode as IntRangeDeviceAttribute).max).toBe(140);
+        // connected: ro[bool]
+        expect(props['connected']?.[Kind]).toBe('Boolean');
+        expect(props['connected']?.readOnly).toBe(true);
 
-        expect(result.levelA).toBeInstanceOf(IntDeviceAttribute);
-        expect(result.levelA?.name).toBe('levelA');
-        expect(result.levelA?.modifier).toBe(DeviceAttributeModifier.readWrite);
+        // adc: rw[bool]
+        expect(props['adc']?.[Kind]).toBe('Boolean');
+        expect(props['adc']?.readOnly).toBeUndefined();
+        expect(props['adc']?.writeOnly).toBeUndefined();
 
-        expect(result.levelB).toBeInstanceOf(ListDeviceAttribute);
-        expect(result.levelB?.name).toBe('levelB');
-        expect(result.levelB?.modifier).toBe(DeviceAttributeModifier.readWrite);
-        expect((result.levelB as ListDeviceAttribute<string, string>).values)
-            .toStrictEqual([{ key: 'foo', value: 'foo'}, { key: 'bar', value: 'bar' }, { key: 'baz', value: 'baz'}]);
+        // mode: rw[int(118..140)] (range int)
+        expect(props['mode']?.[Kind]).toBe('Integer');
+        expect(props['mode']?.readOnly).toBeUndefined();
+        expect(props['mode']?.minimum).toBe(118);
+        expect(props['mode']?.maximum).toBe(140);
+        expect(props['mode']?.['x-increment-step']).toBe(1);
 
-        expect(result.levelC).toBeInstanceOf(StrDeviceAttribute);
-        expect(result.levelC?.name).toBe('levelC');
-        expect(result.levelC?.modifier).toBe(DeviceAttributeModifier.writeOnly);
+        // levelA: rw[int]
+        expect(props['levelA']?.[Kind]).toBe('Integer');
+        expect(props['levelA']?.readOnly).toBeUndefined();
 
-        expect(result.levelD).toBeInstanceOf(FloatDeviceAttribute);
-        expect(result.levelD?.name).toBe('levelD');
-        expect(result.levelD?.modifier).toBe(DeviceAttributeModifier.readWrite);
+        // levelB: rw[str(foo|bar|baz)] (string list → strProperty with oneOf)
+        expect(props['levelB']?.[Kind]).toBe('String');
+        expect(props['levelB']?.readOnly).toBeUndefined();
+        expect(props['levelB']?.oneOf).toStrictEqual([
+            { const: 'foo', 'x-label': 'foo' },
+            { const: 'bar', 'x-label': 'bar' },
+            { const: 'baz', 'x-label': 'baz' },
+        ]);
 
-        expect(result.levelE).toBeInstanceOf(ListDeviceAttribute);
-        expect(result.levelE?.name).toBe('levelE');
-        expect(result.levelE?.modifier).toBe(DeviceAttributeModifier.readWrite);
-        expect((result.levelE as ListDeviceAttribute<Int, Int>).values)
-            .toStrictEqual([{ key: 1, value: 1}, { key: 2, value: 2 }]);
+        // levelC: wo[str]
+        expect(props['levelC']?.[Kind]).toBe('String');
+        expect(props['levelC']?.writeOnly).toBe(true);
+
+        // levelD: rw[float]
+        expect(props['levelD']?.[Kind]).toBe('Number');
+        expect(props['levelD']?.readOnly).toBeUndefined();
+
+        // levelE: rw[int(1|2)] (integer list → listIntProperty with oneOf)
+        expect(props['levelE']?.[Kind]).toBe('Integer');
+        expect(props['levelE']?.readOnly).toBeUndefined();
+        expect(props['levelE']?.oneOf).toStrictEqual([
+            { const: 1, 'x-label': '1' },
+            { const: 2, 'x-label': '2' },
+        ]);
 
     });
 
@@ -130,10 +140,16 @@ describe('slvCtrlProtocolV1', () => {
 
         expectToBeSuccessfulDecodeResult(decodedResponse);
 
-        const result = protocol.getAttributes(decodedResponse.message.data);
+        const schema = protocol.parseAttributesSchema(decodedResponse.message.data);
 
         // Assert
-        expect(Object.keys(result).length).toBe(0);
+        expect(TypeGuard.IsObject(schema)).toBe(true);
+
+        if (!TypeGuard.IsObject(schema)) {
+            return;
+        }
+
+        expect(Object.keys(schema.properties).length).toBe(0);
     });
 
     it('ignores empty attributes', async () => {
@@ -147,10 +163,16 @@ describe('slvCtrlProtocolV1', () => {
 
         expectToBeSuccessfulDecodeResult(decodedResponse);
 
-        const result = protocol.getAttributes(decodedResponse.message.data);
+        const schema = protocol.parseAttributesSchema(decodedResponse.message.data);
 
         // Assert
-        expect(Object.keys(result).length).toBe(0);
+        expect(TypeGuard.IsObject(schema)).toBe(true);
+
+        if (!TypeGuard.IsObject(schema)) {
+            return;
+        }
+
+        expect(Object.keys(schema.properties).length).toBe(0);
     });
 
     it('ignores malformed attributes', async () => {
@@ -164,14 +186,20 @@ describe('slvCtrlProtocolV1', () => {
 
         expectToBeSuccessfulDecodeResult(decodedResult);
 
-        const result = protocol.getAttributes(decodedResult.message.data);
+        const schema = protocol.parseAttributesSchema(decodedResult.message.data);
 
         // Assert
-        expect(Object.keys(result).length).toBe(1);
+        expect(TypeGuard.IsObject(schema)).toBe(true);
 
-        expect(result.bar).toBeInstanceOf(BoolDeviceAttribute);
-        expect(result.bar?.name).toBe('bar');
-        expect(result.bar?.modifier).toBe(DeviceAttributeModifier.readWrite);
+        if (!TypeGuard.IsObject(schema)) {
+            return;
+        }
+
+        expect(Object.keys(schema.properties).length).toBe(1);
+
+        expect(schema.properties['bar']?.[Kind]).toBe('Boolean');
+        expect(schema.properties['bar']?.readOnly).toBeUndefined();
+        expect(schema.properties['bar']?.writeOnly).toBeUndefined();
     });
 
     it('parses successful status response', async () => {
@@ -247,12 +275,30 @@ describe('slvCtrlProtocolV1', () => {
         });
     });
 
-    describe('getAttributes', () => {
+    describe('parseAttributesSchema', () => {
         it('throws when an attribute has an unknown data type', () => {
             const protocol = new SlvCtrlProtocolV1();
 
-            expect(() => protocol.getAttributes({ myAttr: 'rw[unknownType]' }))
+            expect(() => protocol.parseAttributesSchema({ myAttr: 'rw[unknownType]' }))
                 .toThrow('Unknown attribute data type: unknownType');
+        });
+
+        it('accepts updates while attributes have no value yet (e.g. write-only ones)', () => {
+            const ajv = new Ajv2020({ allErrors: true, strict: true });
+            registerAttributeSchemaKeywords(ajv);
+            const schema = new SlvCtrlProtocolV1().parseAttributesSchema({ level: 'rw[int(0..100)]', fire: 'wo[bool]' });
+            const validator = new JsonSchemaValidatorFactory(ajv).create(schema);
+
+            expect(validator.validate({ level: 20 })).toBe(true);
+        });
+
+        it('rejects attributes the device does not have', () => {
+            const ajv = new Ajv2020({ allErrors: true, strict: true });
+            registerAttributeSchemaKeywords(ajv);
+            const schema = new SlvCtrlProtocolV1().parseAttributesSchema({ level: 'rw[int(0..100)]' });
+            const validator = new JsonSchemaValidatorFactory(ajv).create(schema);
+
+            expect(validator.validate({ unknown: 1 })).toBe(false);
         });
     });
 });

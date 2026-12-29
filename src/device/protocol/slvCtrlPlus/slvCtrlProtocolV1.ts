@@ -1,19 +1,12 @@
-import type DeviceAttribute from '../../attribute/deviceAttribute.js';
-import { DeviceAttributeModifier } from '../../attribute/deviceAttribute.js';
-import BoolDeviceAttribute from '../../attribute/boolDeviceAttribute.js';
-import FloatDeviceAttribute from '../../attribute/floatDeviceAttribute.js';
-import StrDeviceAttribute from '../../attribute/strDeviceAttribute.js';
-import IntRangeDeviceAttribute from '../../attribute/intRangeDeviceAttribute.js';
-import ListDeviceAttribute from '../../attribute/listDeviceAttribute.js';
-import IntDeviceAttribute from '../../attribute/intDeviceAttribute.js';
-import { Int } from '../../../util/numbers.js';
+import { Type } from '@sinclair/typebox';
+import type { TObject, TProperties, TSchema } from '@sinclair/typebox';
+import { rangeProperty, listProperty, intProperty, floatProperty, boolProperty, strProperty } from '../../attribute/attributeSchema.js';
 import type {
     KeyValuePairs, Result,
     SlvCtrlProtocolMessage,
 } from './slvCtrlProtocol.js';
 import SlvCtrlProtocol from './slvCtrlProtocol.js';
 import type { DecodeResult, InferMessage, InferResponse } from '../deviceProtocol.js';
-import type { SlvCtrlPlusDeviceAttributes } from './slvCtrlPlusDevice.js';
 import { hasExactLength } from '../../../util/typeUtils.js';
 
 export default class SlvCtrlProtocolV1 extends SlvCtrlProtocol
@@ -31,49 +24,59 @@ export default class SlvCtrlProtocolV1 extends SlvCtrlProtocol
         return SlvCtrlProtocolV1.parseResponse(data.toString('utf-8'));
     }
 
-    public override getAttributes(responseData: KeyValuePairs): SlvCtrlPlusDeviceAttributes {
-        const attributeList: SlvCtrlPlusDeviceAttributes = {};
+    public override parseAttributesSchema(responseData: KeyValuePairs): TObject {
+        const properties: TProperties = {};
 
         for (const [attrName, attrDef] of Object.entries(responseData)) {
-            const attr = SlvCtrlProtocolV1.createAttributeFromValue(attrName, attrDef);
+            const property = SlvCtrlProtocolV1.parseAttributeDefinition(attrName, attrDef);
 
-            if (undefined === attr) {
+            if (undefined === property) {
                 continue;
             }
 
-            attributeList[attr.name] = attr;
+            // Optional: values are unknown until the device reports them
+            properties[attrName] = Type.Optional(property);
         }
 
-        return attributeList;
+        return Type.Object(properties, { additionalProperties: false });
     }
 
-    private static createAttributeFromValue(name: string, definition: string): DeviceAttribute | undefined {
+    private static parseAttributeDefinition(name: string, definition: string): TSchema | undefined {
         const re = /^(ro|rw|wo)\[(.+?)\]$/;
-        const reRange = /^(int|float)\((\d+)\.\.(\d+)\)$/;
-        const reList = /^(int|str)\(([^|()]+(\|[^|()]+)*)\)$/;
         const reResult = re.exec(definition);
 
         if (null === reResult || !hasExactLength(reResult, SlvCtrlProtocol.attributeSegmentCount)) {
             return undefined;
         }
 
-        const [, modifierStr, value] = reResult;
+        const [, modifier, value] = reResult;
+
+        return SlvCtrlProtocol.applyModifier(modifier, SlvCtrlProtocolV1.parseAttributeType(name, value));
+    }
+
+    private static parseAttributeType(name: string, value: string): TSchema {
+        const reRange = /^(int|float)\((\d+)\.\.(\d+)\)$/;
+        const reList = /^(int|str)\(([^|()]+(\|[^|()]+)*)\)$/;
+
         let result: RegExpExecArray | null;
-        let resultList: string[];
-
-        const modifier = this.getAttributeTypeFromStr(modifierStr);
-
-        let attr;
 
         if ('bool' === value) {
-            attr = BoolDeviceAttribute.create(name, undefined, modifier);
-        } else if ('int' === value) {
-            attr = IntDeviceAttribute.create(name, undefined, modifier, undefined);
-        } else if ('float' === value) {
-            attr = FloatDeviceAttribute.create(name, undefined, modifier, undefined);
-        } else if ('str' === value) {
-            attr = StrDeviceAttribute.create(name, undefined, modifier);
-        } else if (null !== (result = reRange.exec(value))) {
+            return boolProperty({ label: name });
+        }
+
+        if ('int' === value) {
+            return intProperty({ label: name });
+        }
+
+        if ('float' === value) {
+            return floatProperty({ label: name });
+        }
+
+        if ('str' === value) {
+            return strProperty({ label: name });
+        }
+
+        if (null !== (result = reRange.exec(value))) {
             const [, type, min, max] = result;
 
             if ('int' === type) {
@@ -81,58 +84,45 @@ export default class SlvCtrlProtocolV1 extends SlvCtrlProtocol
                     throw new Error(`Malformed range attribute definition: ${value}`);
                 }
 
-                attr = IntRangeDeviceAttribute.create(
-                    name,
-                    undefined,
-                    modifier,
-                    undefined,
-                    Int.from(parseInt(min, 10)),
-                    Int.from(parseInt(max, 10)),
-                    Int.from(1),
-                );
-            } else if ('float' === result[1]) {
+                return rangeProperty(intProperty({
+                    label: name,
+                }), {
+                    min: parseInt(min, 10),
+                    max: parseInt(max, 10),
+                    incrementStep: 1,
+                });
+            }
+
+            if ('float' === type) {
                 throw new Error(`Range attributes of type float are currently not supported`);
             }
-        } else if (null !== (result = reList.exec(value))) {
+        }
+
+        if (null !== (result = reList.exec(value))) {
             const [, listType, listContent] = result;
 
             if (undefined === listType || undefined === listContent) {
                 throw new Error(`Malformed list attribute definition: ${value}`);
             }
 
-            resultList = listContent.split('|');
+            const items = listContent.split('|');
 
             if ('str' === listType) {
-                attr = ListDeviceAttribute.create<string, string>(
-                    name, undefined, modifier, resultList.map(v => ({ key: v, value: v })),
-                );
-            } else if ('int' === listType) {
-                attr = ListDeviceAttribute.create<Int, Int>(
-                    name, undefined, modifier, resultList.map(v => {
-                        const vInt = Int.from(parseInt(v, 10));
-                        return { key: vInt, value: vInt };
-                    }),
-                );
+                return listProperty(strProperty({ label: name }), {
+                    choices: items.map(v => ({ value: v, label: v })),
+                });
+            }
+
+            if ('int' === listType) {
+                return listProperty(intProperty({
+                    label: name,
+                }), {
+                    choices: items.map(v => ({ value: parseInt(v, 10), label: v })),
+                });
             }
         }
 
-        if (undefined === attr) {
-            throw new Error(`Unknown attribute data type: ${value}`);
-        }
-
-        return attr;
-    }
-
-    private static getAttributeTypeFromStr(type: string): DeviceAttributeModifier {
-        if ('ro' === type) {
-            return DeviceAttributeModifier.readOnly;
-        } else if ('rw' === type) {
-            return DeviceAttributeModifier.readWrite;
-        } else if ('wo' === type) {
-            return DeviceAttributeModifier.writeOnly;
-        }
-
-        throw new Error(`Unknown attribute type: ${type}`);
+        throw new Error(`Unknown attribute data type: ${value}`);
     }
 
     private static parseResponse(response: string): DecodeResult<InferResponse<SlvCtrlProtocolMessage>> {

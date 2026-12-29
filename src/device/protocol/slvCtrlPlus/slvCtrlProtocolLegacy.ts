@@ -1,13 +1,6 @@
-import type DeviceAttribute from '../../attribute/deviceAttribute.js';
-import { DeviceAttributeModifier } from '../../attribute/deviceAttribute.js';
-import BoolDeviceAttribute from '../../attribute/boolDeviceAttribute.js';
-import FloatDeviceAttribute from '../../attribute/floatDeviceAttribute.js';
-import StrDeviceAttribute from '../../attribute/strDeviceAttribute.js';
-import IntRangeDeviceAttribute from '../../attribute/intRangeDeviceAttribute.js';
-import ListDeviceAttribute from '../../attribute/listDeviceAttribute.js';
-import IntDeviceAttribute from '../../attribute/intDeviceAttribute.js';
-import { Int } from '../../../util/numbers.js';
-import type { SlvCtrlPlusDeviceAttributes } from './slvCtrlPlusDevice.js';
+import { Type } from '@sinclair/typebox';
+import type { TObject, TProperties, TSchema } from '@sinclair/typebox';
+import { rangeProperty, listProperty, intProperty, floatProperty, boolProperty, strProperty } from '../../attribute/attributeSchema.js';
 import type {
     KeyValuePairs, Result,
     SlvCtrlProtocolMessage,
@@ -68,85 +61,77 @@ export default class SlvCtrlProtocolLegacy extends SlvCtrlProtocol
         };
     }
 
-    public override getAttributes(responseData: KeyValuePairs): SlvCtrlPlusDeviceAttributes {
-        return SlvCtrlProtocolLegacy.parseDeviceAttributes(responseData);
-    }
+    public override parseAttributesSchema(responseData: KeyValuePairs): TObject {
+        const properties: TProperties = {};
 
-    private static parseDeviceAttributes(responseData: KeyValuePairs): SlvCtrlPlusDeviceAttributes {
         // attributes;connected:ro[bool],adc:rw[bool],mode:rw[118-140],levelA:rw[0-99],levelB:rw[0-99]
-        const attributeList: SlvCtrlPlusDeviceAttributes = {};
-
         for (const [attrName, attrDef] of Object.entries(responseData)) {
-            const attr = this.createAttributeFromValue(attrName, attrDef);
+            const property = SlvCtrlProtocolLegacy.parseAttributeDefinition(attrName, attrDef);
 
-            if (undefined === attr) {
+            if (undefined === property) {
                 continue;
             }
 
-            attributeList[attrName] = attr;
+            // Optional: values are unknown until the device reports them
+            properties[attrName] = Type.Optional(property);
         }
 
-        return attributeList;
+        return Type.Object(properties, { additionalProperties: false });
     }
 
-    private static createAttributeFromValue(name: string, definition: string): DeviceAttribute | undefined {
+    private static parseAttributeDefinition(name: string, definition: string): TSchema | undefined {
         const re = /^(ro|rw|wo)\[(.+?)\]$/;
-        const reRange = /^(\d+)-(\d+)$/;
         const reResult = re.exec(definition);
 
         if (null === reResult || !hasExactLength(reResult, SlvCtrlProtocolLegacy.attributeSegmentCount)) {
             return undefined;
         }
 
-        const [, type, value] = reResult;
-        let result: RegExpExecArray | null;
-        let resultList: string[];
+        const [, modifier, value] = reResult;
 
-        const modifier = this.getAttributeTypeFromStr(type);
-
-        let attr;
-
-        if ('bool' === value) {
-            attr = BoolDeviceAttribute.create(name, undefined, modifier);
-        } else if ('int' === value) {
-            attr = IntDeviceAttribute.create(name, undefined, modifier, undefined);
-        } else if ('float' === value) {
-            attr = FloatDeviceAttribute.create(name, undefined, modifier, undefined);
-        } else if ('str' === value) {
-            attr = StrDeviceAttribute.create(name, undefined, modifier);
-        } else if (null !== (result = reRange.exec(value)) && hasExactLength(result, SlvCtrlProtocol.rangeSegmentCount)) {
-            const [, min, max] = result;
-
-            attr = IntRangeDeviceAttribute.create(
-                name,
-                undefined,
-                modifier,
-                undefined,
-                Int.from(parseInt(min, 10)),
-                Int.from(parseInt(max, 10)),
-                Int.from(1),
-            );
-        } else if ((resultList = value.split('|')).length > 0) {
-            attr = ListDeviceAttribute.create<string, string>(
-                name, undefined, modifier, resultList.map(v => ({ key: v, value: v })),
-            );
-        } else {
-            throw new Error(`Unknown attribute data type: ${value}`);
-        }
-
-        return attr;
+        return SlvCtrlProtocol.applyModifier(modifier, SlvCtrlProtocolLegacy.parseAttributeType(name, value));
     }
 
-    private static getAttributeTypeFromStr(type: string): DeviceAttributeModifier {
-        if ('ro' === type) {
-            return DeviceAttributeModifier.readOnly;
-        } else if ('rw' === type) {
-            return DeviceAttributeModifier.readWrite;
-        } else if ('wo' === type) {
-            return DeviceAttributeModifier.writeOnly;
+    private static parseAttributeType(name: string, value: string): TSchema {
+        const reRange = /^(\d+)-(\d+)$/;
+
+        let result: RegExpExecArray | null;
+
+        if ('bool' === value) {
+            return boolProperty({ label: name });
         }
 
-        throw new Error(`Unknown attribute type: ${type}`);
+        if ('int' === value) {
+            return intProperty({ label: name });
+        }
+
+        if ('float' === value) {
+            return floatProperty({ label: name });
+        }
+
+        if ('str' === value) {
+            return strProperty({ label: name });
+        }
+
+        if (null !== (result = reRange.exec(value)) && hasExactLength(result, SlvCtrlProtocol.rangeSegmentCount)) {
+            const [, min, max] = result;
+
+            return rangeProperty(intProperty({
+                label: name,
+            }), {
+                min: parseInt(min, 10),
+                max: parseInt(max, 10),
+                incrementStep: 1,
+            });
+        }
+
+        // Legacy protocol: remaining patterns are pipe-separated string lists
+        const resultList = value.split('|');
+
+        // also a single value is a list (with one choice), as on the device
+        return listProperty(strProperty({ label: name }), {
+            choices: resultList.map(v => ({ value: v, label: v })),
+        });
     }
 
     private static parseResult(rawResult: string): Result

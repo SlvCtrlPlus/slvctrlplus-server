@@ -5,6 +5,8 @@ type TtsVirtualDeviceConfigSchema = typeof ttsVirtualDeviceConfigSchema;
 
 export const ttsVirtualDeviceConfigSchema = Type.Object({
     voice: Type.Optional(Type.String()),
+}, {
+    additionalProperties: false,
 });
 
 export type TtsVirtualDeviceConfig = Static<TtsVirtualDeviceConfigSchema>;

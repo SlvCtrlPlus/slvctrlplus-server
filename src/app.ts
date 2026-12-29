@@ -16,11 +16,10 @@ import type { ClientToServerEvents, ServerToClientEvents, WebsocketServer } from
 import type { SerializedDevice } from './device/serializedTypes.js';
 import type { SerializedSettings } from './settings/serializedTypes.js';
 import AutomationServiceProvider from './serviceProvider/automationServiceProvider.js';
-import type { AnyDevice } from './device/device.js';
+import type Device from './device/device.js';
 import WebSocketEvent from './device/webSocketEvent.js';
 import AutomationEventType from './automation/automationEventType.js';
 import LoggerServiceProvider from './serviceProvider/loggerServiceProvider.js';
-import deviceDiscriminator from './serialization/discriminator/deviceDiscriminator.js';
 import type ServiceMap from './serviceMap.js';
 import SettingsEventType from './settings/settingsEventType.js';
 import type Settings from './settings/settings.js';
@@ -91,8 +90,6 @@ const configureWebsocket = (io: WebsocketServer, container: Container<ServiceMap
     const logger = container.get('logger.default');
     const healthMetricsCollector = container.get('health.metricsCollector');
 
-    const deviceDiscriminatorInstance = deviceDiscriminator.createClassTransformerTypeDiscriminator('type');
-
     // Health metrics: start background refresh, broadcast over WebSocket on each collection
     healthMetricsCollector.start(healthMetricsCollectorIntervalMs);
     healthMetricsCollector.on(HealthMetricsCollectorEvent.collected, (metrics: SerializedHealthMetrics) => {
@@ -109,28 +106,28 @@ const configureWebsocket = (io: WebsocketServer, container: Container<ServiceMap
 
         const deviceUpdateHandler = container.get('socket.deviceUpdateHandler');
 
-        socket.on(WebSocketEvent.deviceUpdateReceived, data => {
-            void deviceUpdateHandler.handle(data);
+        socket.on(WebSocketEvent.deviceUpdateReceived, (data, ack) => {
+            void deviceUpdateHandler.handle(data, ack);
         });
     });
 
-    deviceManager.on(DeviceManagerEvent.deviceConnected, (device: AnyDevice) => {
-        io.emit(WebSocketEvent.deviceConnected, serializer.transform<SerializedDevice>(device, deviceDiscriminatorInstance));
+    deviceManager.on(DeviceManagerEvent.deviceConnected, (device: Device) => {
+        io.emit(WebSocketEvent.deviceConnected, serializer.transform<SerializedDevice>(device));
         scriptRuntime.runForEvent({ type: DeviceManagerEvent.deviceConnected, device, args: [] });
     });
 
-    deviceManager.on(DeviceManagerEvent.deviceDisconnected, (device: AnyDevice) => {
-        io.emit(WebSocketEvent.deviceDisconnected, serializer.transform<SerializedDevice>(device, deviceDiscriminatorInstance));
+    deviceManager.on(DeviceManagerEvent.deviceDisconnected, (device: Device) => {
+        io.emit(WebSocketEvent.deviceDisconnected, serializer.transform<SerializedDevice>(device));
         scriptRuntime.runForEvent({ type: DeviceManagerEvent.deviceDisconnected, device, args: [] });
     });
 
-    deviceManager.on(DeviceManagerEvent.deviceRefreshed, (device: AnyDevice) => {
-        io.emit(WebSocketEvent.deviceRefreshed, serializer.transform<SerializedDevice>(device, deviceDiscriminatorInstance));
+    deviceManager.on(DeviceManagerEvent.deviceRefreshed, (device: Device) => {
+        io.emit(WebSocketEvent.deviceRefreshed, serializer.transform<SerializedDevice>(device));
         scriptRuntime.runForEvent({ type: DeviceManagerEvent.deviceRefreshed, device, args: [] });
     });
 
-    deviceManager.on(DeviceManagerEvent.deviceNotification, (device: AnyDevice, notification) => {
-        io.emit(WebSocketEvent.deviceNotification, serializer.transform<SerializedDevice>(device, deviceDiscriminatorInstance), notification);
+    deviceManager.on(DeviceManagerEvent.deviceNotification, (device: Device, notification) => {
+        io.emit(WebSocketEvent.deviceNotification, serializer.transform<SerializedDevice>(device), notification);
         scriptRuntime.runForEvent({ type: DeviceManagerEvent.deviceNotification, device, args: [notification] });
     });
 

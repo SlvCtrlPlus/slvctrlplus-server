@@ -1,35 +1,30 @@
-import { DeviceAttributeModifier } from '../../../attribute/deviceAttribute.js';
-import StrDeviceAttribute from '../../../attribute/strDeviceAttribute.js';
-import VirtualDeviceLogic from '../virtualDeviceLogic.js';
-import type { NoDeviceConfig } from '../../../deviceConfig.js';
+import type { DeviceLogic, DeviceAttributes, UpdateHandlers } from '../../../logic/deviceLogic.js';
+import { VIRTUAL_DEVICE_TYPE } from '../virtualDeviceType.js';
+import { displayAttributesSchema } from './displayAttributesSchema.js';
+import type { DisplayAttributesSchema } from './displayAttributesSchema.js';
 
-type DisplayVirtualDeviceAttributes = {
-    content: StrDeviceAttribute;
-};
+export default class DisplayVirtualDeviceLogic implements DeviceLogic<DisplayAttributesSchema> {
+    public readonly type = VIRTUAL_DEVICE_TYPE;
 
-export default class DisplayVirtualDeviceLogic extends VirtualDeviceLogic<DisplayVirtualDeviceAttributes> {
-    private static readonly REFRESH_INTERVAL_MS = 175;
+    public readonly info = { deviceModel: 'display', fwVersion: '1.0.0' };
 
-    public constructor(config: NoDeviceConfig) {
-        super(config);
+    private content = '';
+
+    public getAttributes(): DeviceAttributes<DisplayAttributesSchema> {
+        return { schema: displayAttributesSchema, values: { content: this.content } };
     }
 
-    public override async refreshData(): Promise<void> {
-        // no-op, because it doesn't read anything from anywhere
-        return Promise.resolve();
-    }
-
-    public override get refreshInterval(): number {
-        return DisplayVirtualDeviceLogic.REFRESH_INTERVAL_MS;
-    }
-
-    public override configureAttributes(): DisplayVirtualDeviceAttributes {
-        const contentAttr = StrDeviceAttribute.create(
-            'content', 'Content', DeviceAttributeModifier.readWrite,
-        );
-
+    public updateHandlers(): UpdateHandlers<DisplayAttributesSchema> {
         return {
-            content: contentAttr,
+            content: async (content): Promise<void> => {
+                this.content = content;
+
+                return Promise.resolve();
+            },
         };
+    }
+
+    public async close(): Promise<void> {
+        return Promise.resolve();
     }
 }

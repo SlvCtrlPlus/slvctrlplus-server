@@ -1,6 +1,7 @@
 import { afterAll, assert, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { io as ioClient } from 'socket.io-client';
+import { DeviceId } from '../../../src/device/deviceId.js';
 import Zc95SerialDeviceProvider from '../../../src/device/protocol/zc95/zc95SerialDeviceProvider.js';
 import WebSocketEvent from '../../../src/device/webSocketEvent.js';
 import { Zc95DeviceSimulator } from '../helpers/zc95DeviceSimulator.js';
@@ -63,20 +64,18 @@ describe('Zc95 serial device provider', () => {
             provider: Zc95SerialDeviceProvider.providerName,
             type: 'zc95',
             attributes: {
-                activePattern: {
-                    name: 'activePattern',
-                    modifier: 'rw',
-                    values: [{ key: 0, value: 'Test Pattern' }],
-                    type: 'list',
+                values: {
+                    activePattern: 0,
+                    patternStarted: false,
                 },
-                patternStarted: {
-                    name: 'patternStarted',
-                    modifier: 'rw',
-                    type: 'bool',
-                    value: false,
+                schema: {
+                    type: 'object',
+                    properties: {
+                        activePattern: expect.objectContaining({ type: 'integer' }),
+                        patternStarted: expect.objectContaining({ type: 'boolean' }),
+                    },
                 },
             },
-            config: {},
         };
 
         expect(payload).toMatchObject(expectedDeviceObject);
@@ -93,6 +92,20 @@ describe('Zc95 serial device provider', () => {
         expect(resDeviceList.body.items[0]).toMatchObject(expectedDeviceObject);
     });
 
+    it.each([
+        { name: 'is stored under its serial number', serialNo: 'ZC95-SERIAL-123', stored: true },
+        { name: 'without a serial number is not stored, as its id only identifies the port', serialNo: undefined, stored: false },
+    ])('device $name', async ({ serialNo, stored }) => {
+        app.mockSerialPortFactory.attachDevice(PORT_PATH, new Zc95DeviceSimulator(serialNo === undefined ? {} : { serialNo }));
+
+        const deviceConnected = waitForNextWsEvent(wsEmitSpy, WebSocketEvent.deviceConnected);
+        await app.container.get('device.observer.serial').discoverSerialDevices();
+        const [{ deviceId }] = await deviceConnected;
+
+        expect(deviceId === DeviceId.create('ZC95-SERIAL-123')).toBe(stored);
+        expect(app.container.get('settings').getKnownDeviceById(deviceId)?.type).toBe(stored ? 'zc95' : undefined);
+    });
+
     it('attribute value can be set', async () => {
         const simulator = new Zc95DeviceSimulator();
         app.mockSerialPortFactory.attachDevice(PORT_PATH, simulator);
@@ -103,19 +116,19 @@ describe('Zc95 serial device provider', () => {
 
         const deviceId = payload.deviceId;
 
-        // Set attribute value via REST API – setAttribute() calls updateLastRefresh() which emits deviceRefreshed
+        // Set attribute value via REST API
         await request(app.httpServer)
             .patch(`/device/${deviceId}`)
             .send({ patternStarted: true })
-            .expect(202);
+            .expect(200);
 
         expect(simulator.receivedCommands.map(c => c.type)).toContain('PatternStart');
 
         const resAfterPatch = await request(app.httpServer).get(`/device/${deviceId}`);
         expect(resAfterPatch.status).toBe(200);
-        expect(resAfterPatch.body.attributes.patternStarted.value).toBe(true);
+        expect(resAfterPatch.body.attributes.values.patternStarted).toBe(true);
 
-        // Set attribute value via WebSocket – setAttribute() also calls updateLastRefresh()
+        // Set attribute value via WebSocket – every update emits deviceRefreshed once it's done,
         // so we can wait for the resulting deviceRefreshed event.
         const deviceRefreshed = waitForNextWsEvent(wsEmitSpy, WebSocketEvent.deviceRefreshed);
 
@@ -169,53 +182,29 @@ describe('Zc95 serial device provider', () => {
         await request(app.httpServer)
             .patch(`/device/${deviceId}`)
             .send({ patternStarted: true })
-            .expect(202);
+            .expect(200);
 
         const res = await request(app.httpServer).get(`/device/${deviceId}`);
         expect(res.status).toBe(200);
 
-        const attrs = res.body.attributes;
+        const attrs = res.body.attributes.values;
 
-        // Core pattern-state attributes remain present
+        // Core pattern-state values
         expect(attrs).toMatchObject({
-            activePattern:  { name: 'activePattern',  modifier: 'rw', type: 'list',  value: 0 },
-            patternStarted: { name: 'patternStarted', modifier: 'rw', type: 'bool',  value: true },
+            activePattern: 0,
+            patternStarted: true,
         });
 
-        // Four power-channel range attributes are created (min=max=0, value not yet set by device)
-        for (let ch = 1; ch <= 4; ch++) {
-            expect(attrs[`powerChannel${ch}`]).toMatchObject({
-                name: `powerChannel${ch}`,
-                modifier: 'rw',
-                type: 'range',
-                min: 0,
-                max: 0,
-                incrementStep: 1,
-            });
-        }
+        // Pattern attributes carry initial default values
+        expect(attrs.patternAttributes).toMatchObject({ 1: 50, 2: 0 });
 
-        // MIN_MAX menu item (Id=1) → IntRangeDeviceAttribute initialised to Default value
-        expect(attrs.patternAttribute1).toMatchObject({
-            name: 'patternAttribute1',
-            modifier: 'rw',
-            type: 'range',
-            min: 0,
-            max: 100,
-            incrementStep: 1,
-            value: 50,
-        });
+        // Power channels are not yet present — they are seeded on the first
+        // PowerStatus broadcast from the firmware (see 'device refreshes' test).
+        expect(attrs.powerChannels).toBeUndefined();
 
-        // MULTI_CHOICE menu item (Id=2) → ListDeviceAttribute initialised to Default choice
-        expect(attrs.patternAttribute2).toMatchObject({
-            name: 'patternAttribute2',
-            modifier: 'rw',
-            type: 'list',
-            values: [
-                { key: 0, value: 'Sine' },
-                { key: 1, value: 'Square' },
-            ],
-            value: 0,
-        });
+        // Schema describes the structure
+        const schema = res.body.attributes.schema;
+        expect(schema).toBeDefined();
     });
 
     it('device refreshes', async () => {
@@ -255,20 +244,24 @@ describe('Zc95 serial device provider', () => {
         await request(app.httpServer)
             .patch(`/device/${deviceId}`)
             .send({ patternStarted: true })
-            .expect(202);
+            .expect(200);
 
         // The ZC95 firmware periodically broadcasts unsolicited PowerStatus messages.
         // PowerStatusMsgResponse only carries Channels (Channel, OutputPower, MaxOutputPower,
-        // PowerLimit). processPowerStatusMessage() updates powerChannel attributes and calls
-        // updateLastRefresh(), which emits deviceRefreshed.
+        // PowerLimit). The device updates powerChannels and emits deviceRefreshed.
         // Raw values are converted via * 0.1:
-        //   powerChannel1 value = Math.floor(200 * 0.1) = 20
-        //   powerChannel1 max   = Math.floor(1000 * 0.1) = 100
+        //   powerChannels/1 value = Math.floor(200 * 0.1) = 20
+        //   powerChannels/1 max   = Math.floor(1000 * 0.1) = 100
         const deviceRefreshed = waitForNextWsEvent(
             wsEmitSpy,
             WebSocketEvent.deviceRefreshed,
             5000,
-            ([p]) => p.deviceId === deviceId && p.attributes?.powerChannel1?.value === 20,
+            ([p]) => {
+                if (p.deviceId !== deviceId) return false;
+                const channels = p.attributes.values['powerChannels'];
+                if (typeof channels !== 'object' || channels === null) return false;
+                return Reflect.get(channels, '1') === 20;
+            },
         );
 
         simulator.sendPowerStatus([
@@ -284,21 +277,23 @@ describe('Zc95 serial device provider', () => {
         expect(refreshPayload).toMatchObject({
             deviceId,
             attributes: {
-                powerChannel1: { value: 20, max: 100 },
+                values: {
+                    powerChannels: { 1: 20 },
+                },
             },
         });
 
         const res = await request(app.httpServer).get(`/device/${deviceId}`);
         expect(res.status).toBe(200);
 
-        const attrs = res.body.attributes;
+        const attrs = res.body.attributes.values;
 
         // Power channels carry the values broadcast in the PowerStatus message.
-        expect(attrs.powerChannel1).toMatchObject({ value: 20, max: 100 });
+        expect(attrs.powerChannels).toMatchObject({ 1: 20 });
 
         // Pattern-specific attributes are NOT part of the PowerStatus message:
         // they retain the initial values set when the pattern was started.
-        expect(attrs.patternAttribute1).toMatchObject({ value: 50 });
+        expect(attrs.patternAttributes).toMatchObject({ 1: 50 });
     });
 
     it('device disconnected', async () => {

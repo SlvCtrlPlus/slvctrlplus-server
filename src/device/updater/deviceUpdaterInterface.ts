@@ -1,7 +1,8 @@
-import type { AnyDevice, DeviceData } from '../device.js';
+import type Device from '../device.js';
+import type { DeviceUpdate, DeviceUpdateResult } from '../device.js';
 
 type DeviceUpdaterInterface = {
-    update: (device: AnyDevice, rawData: DeviceData) => Promise<void>;
+    update: (device: Device, data: DeviceUpdate) => Promise<DeviceUpdateResult>;
 };
 
 export default DeviceUpdaterInterface;

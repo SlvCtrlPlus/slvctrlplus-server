@@ -2,7 +2,6 @@ import { afterAll, assert, beforeAll, beforeEach, describe, expect, it, vi } fro
 import request from 'supertest';
 import { io as ioClient } from 'socket.io-client';
 import WebSocketEvent from '../../../src/device/webSocketEvent.js';
-import { DeviceAttributeModifier } from '../../../src/device/attribute/deviceAttribute.js';
 import { ButtplugIoServerSimulator } from '../helpers/buttplugIoServerSimulator.js';
 import { ActuatorType, SensorType } from 'buttplug';
 import { createTestApp, teardownTestApp, waitForNextWsEvent, createWsClient, TestApp } from '../helpers/appHelper.js';
@@ -54,6 +53,11 @@ describe('Buttplug.io device lifecycle', () => {
 
     beforeEach(async() => {
         simulator.removeAllDevices();
+        // devices of the previous test may still be closing, e.g. waiting for a running refresh
+        await vi.waitFor(async () => {
+            const res = await request(app.httpServer).get('/devices');
+            assert.strictEqual(res.body.count, 0);
+        });
         wsEmitSpy.mockClear();
     });
 
@@ -70,42 +74,39 @@ describe('Buttplug.io device lifecycle', () => {
 
         const [payload] = await deviceConnected;
 
-        const expectedAttributes = {
+        const expectedDevice = {
             provider: ButtplugIoWebsocketDeviceProvider.providerName,
             type: 'buttplugIo',
             attributes: {
-                'Vibrate-0': {
-                    type: 'range',
-                    modifier: DeviceAttributeModifier.writeOnly,
-                    min: 0,
-                    max: 20,
+                values: {
+                    'Vibrate-0': 0,
+                    'Oscillate-1': false,
+                    'Pressure-0': 0,
                 },
-                'Oscillate-1': {
-                    type: 'bool',
-                    modifier: DeviceAttributeModifier.writeOnly,
-                },
-                'Pressure-0': {
-                    type: 'range',
-                    modifier: DeviceAttributeModifier.readOnly,
-                    min: 0,
-                    max: 100,
+                schema: {
+                    type: 'object',
+                    properties: {
+                        'Vibrate-0': { type: 'integer', minimum: 0, maximum: 20 },
+                        'Oscillate-1': { type: 'boolean' },
+                        'Pressure-0': { type: 'integer', readOnly: true, minimum: 0, maximum: 100 },
+                    },
                 },
             },
         };
 
-        expect(payload).toMatchObject(expectedAttributes);
+        expect(payload).toMatchObject(expectedDevice);
 
         // GET /device/:id should also return the same attributes
         const resSingleDevice = await request(app.httpServer).get(`/device/${payload.deviceId}`);
         expect(resSingleDevice.status).toBe(200);
-        expect(resSingleDevice.body).toMatchObject(expectedAttributes);
+        expect(resSingleDevice.body).toMatchObject(expectedDevice);
 
         // GET /devices should list the device as well and return the same attributes for it
         const resDeviceList = await request(app.httpServer).get('/devices');
         expect(resDeviceList.status).toBe(200);
 
         expect(resDeviceList.body.count).toBe(1);
-        expect(resDeviceList.body.items[0]).toMatchObject(expectedAttributes);
+        expect(resDeviceList.body.items[0]).toMatchObject(expectedDevice);
     });
 
     it('attribute value can be set', async () => {
@@ -121,7 +122,7 @@ describe('Buttplug.io device lifecycle', () => {
         await request(app.httpServer)
             .patch(`/device/${payload.deviceId}`)
             .send({ 'Vibrate-0': 10 })
-            .expect(202);
+            .expect(200);
 
         expect(simulator.receivedScalarCmds).toHaveLength(1);
         const cmd = simulator.receivedScalarCmds[0];
@@ -132,11 +133,8 @@ describe('Buttplug.io device lifecycle', () => {
         // via WebSocket event
         simulator.receivedScalarCmds = [];
 
-        // MockVibe is actuator-only (no sensors), so it has no periodic refresh cycle and
-        // ButtplugIoDevice.setAttribute() doesn't emit deviceRefreshed on its own either -
-        // poll for the resulting scalar command instead of waiting for a WS event that will
-        // never come. See the equivalent airotic test for the same pattern (there polling the
-        // REST endpoint instead, since that's what it has to observe).
+        // Poll for the resulting scalar command, as that's what this test has to observe.
+        // See the equivalent airotic test for the same pattern (there polling the REST endpoint).
         wsClient.emit(WebSocketEvent.deviceUpdateReceived, { deviceId: payload.deviceId, data: { 'Vibrate-0': 5 } });
 
         await vi.waitFor(() => {
@@ -168,12 +166,12 @@ describe('Buttplug.io device lifecycle', () => {
             wsEmitSpy,
             WebSocketEvent.deviceRefreshed,
             5000,
-            ([device]) => device.attributes['Pressure-0']?.value === nextReading,
+            ([device]) => device.attributes.values['Pressure-0'] === nextReading,
         );
         simulator.setSensorReading(deviceIndex, 0, nextReading);
         const [payloadDeviceRefreshed] = await deviceRefreshed;
 
-        const expectedPayload = { deviceId: payloadDeviceConnected.deviceId, attributes: { 'Pressure-0': { value: nextReading } } };
+        const expectedPayload = { deviceId: payloadDeviceConnected.deviceId, attributes: { values: { 'Pressure-0': nextReading } } };
 
         expect(payloadDeviceRefreshed).toMatchObject(expectedPayload);
 
@@ -191,7 +189,12 @@ describe('Buttplug.io device lifecycle', () => {
 
         const [payload] = await deviceConnected;
 
-        const deviceDisconnected = waitForNextWsEvent(wsEmitSpy, WebSocketEvent.deviceDisconnected);
+        const deviceDisconnected = waitForNextWsEvent(
+            wsEmitSpy,
+            WebSocketEvent.deviceDisconnected,
+            undefined,
+            ([device]) => device.deviceId === payload.deviceId,
+        );
         simulator.removeDevice(deviceIndex);
         const [payloadDeviceDisconnected] = await deviceDisconnected;
 

@@ -19,7 +19,6 @@ type MessageWithOptionalResponse<T, R> = Message<T> | MessageWithResponse<T, R>;
 
 export type AnyMessageWithOptionalResponse = MessageWithOptionalResponse<unknown, unknown>;
 export type AnyMessageWithResponse = MessageWithResponse<unknown, unknown>;
-export type AnyDeviceProtocol = DeviceProtocol<AnyMessageWithOptionalResponse>;
 
 export type InferMR<P> = P extends DeviceProtocol<infer T extends Message<unknown>> ? T : never;
 export type InferMessage<MR> = MR extends MessageWithResponse<infer M, unknown>

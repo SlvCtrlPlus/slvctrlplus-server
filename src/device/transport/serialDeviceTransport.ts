@@ -1,5 +1,6 @@
 import type DeviceBidirectionalTransport from './deviceBidirectionalTransport.js';
 import type SynchronousSerialPort from '../../serial/synchronousSerialPort.js';
+import type { TransportInfo } from './deviceReadableTransport.js';
 
 export default class SerialDeviceTransport implements DeviceBidirectionalTransport
 {
@@ -51,6 +52,10 @@ export default class SerialDeviceTransport implements DeviceBidirectionalTranspo
 
         // If only the bare minimum is available
         return portInfo.path;
+    }
+
+    public getInfo(): TransportInfo {
+        return { type: 'serial', port: this.serialPort.getPortInfo().path };
     }
 
     private addFrameBoundaries(frame: Buffer): Buffer {
