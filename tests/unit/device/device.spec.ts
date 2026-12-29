@@ -280,6 +280,20 @@ describe('Device', () => {
                 expect(device.handlers[key]).not.toHaveBeenCalled();
             });
 
+            // both have a meaning in JSON pointers
+            it.each([
+                { key: 'a/b', pointer: '/a~1b' },
+                { key: 'a~b', pointer: '/a~0b' },
+            ])('checks also an attribute named $key', async ({ key, pointer }) => {
+                const device = new SchemaTestDevice(Type.Object({ [key]: Type.Integer({ maximum: 10 }) }, { additionalProperties: false }), { [key]: 1 });
+                const handler = device.handle(key);
+
+                expect((await device.updateDeviceData({ [key]: 9999 })).errors).toStrictEqual([{ path: pointer, reason: 'invalid', message: 'must be <= 10' }]);
+                expect(handler).not.toHaveBeenCalled();
+
+                expect((await device.updateDeviceData({ [key]: 5 })).applied).toStrictEqual([pointer]);
+            });
+
             it.each([
                 { name: 'another attribute', overrides: { level: 50 }, update: { mode: 2 } },
                 { name: 'another value of the object', overrides: { group: { level: 1, battery: 'full' } }, update: { group: { level: 2 } } },

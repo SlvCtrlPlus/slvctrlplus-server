@@ -5,7 +5,7 @@ import type { DeviceId } from './deviceId.js';
 import type Logger from '../logging/Logger.js';
 import type AttributeValidator from './attribute/attributeValidator.js';
 import type { AttributeError } from './attribute/attributeError.js';
-import { errorsAffecting, readOnlyErrors } from './attribute/attributeError.js';
+import { errorsAffecting, pointerTo, readOnlyErrors } from './attribute/attributeError.js';
 import { SequentialTaskQueue } from '@timesplinter/sequential-task-queue';
 import DeviceClosedError from './deviceClosedError.js';
 import type { AnyDeviceLogic, DeviceAttributes, DeviceInfo, DeviceNotification, DeviceNotifications } from './logic/deviceLogic.js';
@@ -307,7 +307,7 @@ export default class Device {
             return {
                 values: this.getDeviceData(),
                 applied,
-                errors: [...pending.keys()].map(key => ({ path: `/${key}`, reason: 'failed', message })),
+                errors: [...pending.keys()].map(key => ({ path: pointerTo(key), reason: 'failed', message })),
             };
         }
 
@@ -323,7 +323,7 @@ export default class Device {
 
                 pending.delete(key);
 
-                const path = `/${key}`;
+                const path = pointerTo(key);
 
                 if (undefined !== this.closePromise) {
                     errors.push({ path, reason: 'failed', message: 'not sent, the device is closing' });
@@ -357,7 +357,7 @@ export default class Device {
             const reasons = this.checkUpdate(key, value);
 
             if (reasons.length === 0) {
-                reasons.push({ path: `/${key}`, message: 'can not be written' });
+                reasons.push({ path: pointerTo(key), message: 'can not be written' });
             }
 
             errors.push(...reasons.map(error => ({ ...error, reason: 'invalid' as const })));

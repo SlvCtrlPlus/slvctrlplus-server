@@ -4,6 +4,7 @@ import type JsonSchemaValidatorFactory from '../../schemaValidation/JsonSchemaVa
 import type Logger from '../../logging/Logger.js';
 import type { DeviceAttributes } from '../logic/deviceLogic.js';
 import type { AttributeError } from './attributeError.js';
+import { pointerTo } from './attributeError.js';
 import { logError } from '../../util/error.js';
 
 /**
@@ -43,10 +44,10 @@ export default class AttributeValidator
                 const missingProperty: unknown = params.missingProperty;
 
                 if (typeof additionalProperty === 'string') {
-                    return { path: `${instancePath}/${additionalProperty}`, message: 'is not an attribute of the device' };
+                    return { path: pointerTo(additionalProperty, instancePath), message: 'is not an attribute of the device' };
                 }
 
-                return { path: typeof missingProperty === 'string' ? `${instancePath}/${missingProperty}` : instancePath, message };
+                return { path: typeof missingProperty === 'string' ? pointerTo(missingProperty, instancePath) : instancePath, message };
             });
     }
 
