@@ -4,6 +4,7 @@ import type DeviceTransport from '../../transport/deviceBidirectionalTransport.j
 import type Logger from '../../../logging/Logger.js';
 import { normalizeError } from '../../../util/typeUtils.js';
 import { getErrorFromDecodeResult } from '../deviceProtocol.js';
+import ProtocolClient from '../protocolClient.js';
 import SlvCtrlProtocol from './slvCtrlProtocol.js';
 import type { SlvCtrlProtocolCommand, SlvCtrlProtocolResponse } from './slvCtrlProtocol.js';
 import SlvCtrlProtocolLegacy from './slvCtrlProtocolLegacy.js';
@@ -14,6 +15,8 @@ type SlvCtrlPlusDeviceInfo = {
     fwVersion: number;
     protocolVersion: number;
 };
+
+type SlvCtrlClient = ProtocolClient<SlvCtrlProtocolCommand, SlvCtrlProtocolResponse>;
 
 /** Its attributes are described by the device, so the schema is only known at runtime. */
 export default class SlvCtrlPlusDeviceLogic implements DeviceLogic
@@ -27,17 +30,14 @@ export default class SlvCtrlPlusDeviceLogic implements DeviceLogic
 
     public readonly pollInterval = 100;
 
-    private readonly transport: DeviceTransport;
+    private readonly client: SlvCtrlClient;
 
     private readonly logger: Logger;
 
-    private readonly protocol: SlvCtrlProtocol;
-
     private readonly attributes: DeviceAttributes;
 
-    private constructor(protocol: SlvCtrlProtocol, transport: DeviceTransport, info: SlvCtrlPlusDeviceInfo, schema: TObject, logger: Logger) {
-        this.protocol = protocol;
-        this.transport = transport;
+    private constructor(client: SlvCtrlClient, info: SlvCtrlPlusDeviceInfo, schema: TObject, logger: Logger) {
+        this.client = client;
         this.info = info;
         // the values are unknown until the first `status`
         this.attributes = { schema, values: {} };
@@ -49,9 +49,11 @@ export default class SlvCtrlPlusDeviceLogic implements DeviceLogic
         await SlvCtrlPlusDeviceLogic.performHandshake(transport, logger);
 
         const { protocol, info } = await SlvCtrlPlusDeviceLogic.introduce(transport, logger);
-        const { data } = await SlvCtrlPlusDeviceLogic.sendCommand(protocol, transport, { command: 'attributes', args: [] });
+        const client = new ProtocolClient(protocol, transport);
+        const response = await client.send({ command: 'attributes', args: [] }, SlvCtrlProtocol.transportTimeoutMs);
+        SlvCtrlPlusDeviceLogic.assertOk(response);
 
-        return new SlvCtrlPlusDeviceLogic(protocol, transport, info, protocol.parseAttributesSchema(data), logger);
+        return new SlvCtrlPlusDeviceLogic(client, info, protocol.parseAttributesSchema(response.data), logger);
     }
 
     public getAttributes(): DeviceAttributes {
@@ -66,7 +68,8 @@ export default class SlvCtrlPlusDeviceLogic implements DeviceLogic
     }
 
     public async poll(): Promise<void> {
-        const response = await this.send({ command: 'status', args: [] });
+        const response = await this.client.send({ command: 'status', args: [] }, SlvCtrlProtocol.transportTimeoutMs);
+        SlvCtrlPlusDeviceLogic.assertOk(response);
 
         for (const [attrKey, rawValue] of Object.entries(response.data)) {
             if (!this.hasValue(attrKey)) {
@@ -94,18 +97,15 @@ export default class SlvCtrlPlusDeviceLogic implements DeviceLogic
     }
 
     private async setAttribute(key: string, value: unknown): Promise<void> {
-        const response = await this.send({
+        const response = await this.client.send({
             command: 'set',
             args: [key, typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : JSON.stringify(value)],
-        });
+        }, SlvCtrlProtocol.transportTimeoutMs);
+        SlvCtrlPlusDeviceLogic.assertOk(response);
 
         if ('value' in response.data && this.hasValue(key)) {
             this.storeResponseValue(key, response.data.value);
         }
-    }
-
-    private async send(command: SlvCtrlProtocolCommand): Promise<SlvCtrlProtocolResponse> {
-        return SlvCtrlPlusDeviceLogic.sendCommand(this.protocol, this.transport, command);
     }
 
     private storeResponseValue(key: string, raw: string): void {
@@ -203,29 +203,9 @@ export default class SlvCtrlPlusDeviceLogic implements DeviceLogic
         return new SlvCtrlProtocolV1();
     }
 
-    private static async sendCommand(
-        protocol: SlvCtrlProtocol,
-        transport: DeviceTransport,
-        command: SlvCtrlProtocolCommand,
-    ): Promise<SlvCtrlProtocolResponse> {
-        const encodedCommand = protocol.encode(command);
-        const response = await transport.sendAndAwaitReceive(encodedCommand, SlvCtrlProtocol.transportTimeoutMs);
-        const decodedResponse = protocol.decode(response);
-
-        if ('error' in decodedResponse) {
-            throw getErrorFromDecodeResult(decodedResponse.error, response);
+    private static assertOk({ command, result }: SlvCtrlProtocolResponse): void {
+        if (result.status !== 'ok') {
+            throw new Error(`Command '${command}' failed. Result: ${result.status}, Reason: ${result.reason ?? 'unknown'}`);
         }
-
-        const { message } = decodedResponse;
-
-        if (encodedCommand.toString('utf-8') !== message.command) {
-            throw new Error(`Received response for unexpected command. Expected: ${command.command}, Received: ${message.command}`);
-        }
-
-        if (message.result.status !== 'ok') {
-            throw new Error(`Command '${command.command}' failed. Result: ${message.result.status}, Reason: ${message.result.reason ?? 'unknown'}`);
-        }
-
-        return message;
     }
 }

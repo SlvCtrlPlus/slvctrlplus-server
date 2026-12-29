@@ -4,6 +4,7 @@ import type Logger from '../../../logging/Logger.js';
 import type { SerialDeviceProviderPortOpenOptions } from '../../provider/serialDeviceProvider.js';
 import SerialDeviceProvider from '../../provider/serialDeviceProvider.js';
 import EStim2bProtocol from './estim2bProtocol.js';
+import ProtocolClient from '../protocolClient.js';
 import type DeviceFactory from '../../deviceFactory.js';
 import type KnownDeviceRegistry from '../../knownDeviceRegistry.js';
 import { DeviceId } from '../../deviceId.js';
@@ -46,7 +47,8 @@ export default class EStim2bSerialDeviceProvider extends SerialDeviceProvider
         const parser = port.pipe(new ReadlineParser({ delimiter: '\n' }));
         const syncPort = new SynchronousSerialPort(deviceDetectionInfo.portInfo, parser, port, this.logger);
         const transport = this.transportFactory.create(syncPort, undefined, Buffer.from('\r'));
-        const logic = await EStim2bDeviceLogic.create(new EStim2bProtocol(), transport);
+        const protocol = new EStim2bProtocol();
+        const logic = await EStim2bDeviceLogic.create(protocol, new ProtocolClient(protocol, transport));
 
         this.logger.info(`Module detected: E-Stim Systems 2B ${logic.info.fwVersion} (${deviceDetectionInfo.portInfo.serialNumber})`);
 

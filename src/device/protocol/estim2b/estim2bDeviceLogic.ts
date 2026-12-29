@@ -1,10 +1,11 @@
 import type { DeviceLogic, DeviceAttributes, UpdateHandlers } from '../../logic/deviceLogic.js';
 import type { Estim2bCommand, EStim2bStatus } from './estim2bProtocol.js';
 import type EStim2bProtocol from './estim2bProtocol.js';
-import type DeviceTransport from '../../transport/deviceBidirectionalTransport.js';
-import { getErrorFromDecodeResult } from '../deviceProtocol.js';
+import type ProtocolClient from '../protocolClient.js';
 import { estim2bAttributesSchema, getPulseConfigForMode } from './estim2bAttributesSchema.js';
 import type { EStim2bAttributesSchema, EStim2bAttributeValues, EStim2bBatteryStatus, PulseConfig } from './estim2bAttributesSchema.js';
+
+type EStim2bClient = ProtocolClient<Estim2bCommand, EStim2bStatus>;
 
 /** Every command is answered with the full status, which becomes the attribute values. */
 export default class EStim2bDeviceLogic implements DeviceLogic<EStim2bAttributesSchema>
@@ -23,23 +24,23 @@ export default class EStim2bDeviceLogic implements DeviceLogic<EStim2bAttributes
 
     private readonly protocol: EStim2bProtocol;
 
-    private readonly transport: DeviceTransport;
+    private readonly client: EStim2bClient;
 
     private attributes: DeviceAttributes<EStim2bAttributesSchema>;
 
-    private constructor(protocol: EStim2bProtocol, transport: DeviceTransport, status: EStim2bStatus) {
+    private constructor(protocol: EStim2bProtocol, client: EStim2bClient, status: EStim2bStatus) {
         this.protocol = protocol;
-        this.transport = transport;
+        this.client = client;
         this.info = { fwVersion: status.firmwareVersion };
         this.attributes = EStim2bDeviceLogic.attributesFromStatus(status);
     }
 
     /** @throws if the device doesn't answer with a valid status */
-    public static async create(protocol: EStim2bProtocol, transport: DeviceTransport): Promise<EStim2bDeviceLogic> {
+    public static async create(protocol: EStim2bProtocol, client: EStim2bClient): Promise<EStim2bDeviceLogic> {
         // the transport's default timeout, longer than the one of later commands
-        const status = await EStim2bDeviceLogic.sendCommand(protocol, transport, protocol.createGetStatusCommand());
+        const status = await client.send(protocol.createGetStatusCommand());
 
-        return new EStim2bDeviceLogic(protocol, transport, status);
+        return new EStim2bDeviceLogic(protocol, client, status);
     }
 
     /** Builds the attribute values matching `estim2bAttributesSchema(pulseConfig)` from a device status. */
@@ -93,7 +94,7 @@ export default class EStim2bDeviceLogic implements DeviceLogic<EStim2bAttributes
     }
 
     private async sendAndApplyStatus(command: Estim2bCommand): Promise<void> {
-        const status = await EStim2bDeviceLogic.sendCommand(this.protocol, this.transport, command, EStim2bDeviceLogic.TRANSPORT_TIMEOUT_MS);
+        const status = await this.client.send(command, EStim2bDeviceLogic.TRANSPORT_TIMEOUT_MS);
 
         this.attributes = EStim2bDeviceLogic.attributesFromStatus(status, this.attributes);
     }
@@ -107,23 +108,5 @@ export default class EStim2bDeviceLogic implements DeviceLogic<EStim2bAttributes
         const schema = status.currentMode === previous?.values.mode ? previous.schema : estim2bAttributesSchema(pulseConfig);
 
         return { schema, values: EStim2bDeviceLogic.attributeValuesFromStatus(status, pulseConfig) };
-    }
-
-    private static async sendCommand(
-        protocol: EStim2bProtocol,
-        transport: DeviceTransport,
-        command: Estim2bCommand,
-        timeoutMs?: number,
-    ): Promise<EStim2bStatus>
-    {
-        const encodedMessage = protocol.encode(command);
-        const response = await transport.sendAndAwaitReceive(encodedMessage, timeoutMs);
-        const decodedResponse = protocol.decode(response);
-
-        if ('error' in decodedResponse) {
-            throw getErrorFromDecodeResult(decodedResponse.error, response);
-        }
-
-        return decodedResponse.message;
     }
 }

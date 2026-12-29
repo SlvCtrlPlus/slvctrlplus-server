@@ -140,7 +140,7 @@ describe('SlvCtrlPlusDeviceLogic', () => {
 
         const result = await device.updateDeviceData({ bool: true });
 
-        expect(result.errors).toStrictEqual([{ path: '/bool', reason: 'failed', message: "Command 'set' failed. Result: error, Reason: busy" }]);
+        expect(result.errors).toStrictEqual([{ path: '/bool', reason: 'failed', message: "Command 'set bool 1' failed. Result: error, Reason: busy" }]);
     });
 
     it('has no values until the first refresh', async () => {

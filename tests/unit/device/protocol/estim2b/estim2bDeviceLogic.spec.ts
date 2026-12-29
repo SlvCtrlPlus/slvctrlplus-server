@@ -2,6 +2,7 @@ import { assert, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { MockProxy } from 'vitest-mock-extended';
 import EStim2bDeviceLogic from '../../../../../src/device/protocol/estim2b/estim2bDeviceLogic.js';
+import ProtocolClient from '../../../../../src/device/protocol/protocolClient.js';
 import Device from '../../../../../src/device/device.js';
 import EStim2bProtocol, { EStim2bMode, EStim2bStatus } from '../../../../../src/device/protocol/estim2b/estim2bProtocol.js';
 import DeviceBidirectionalTransport from '../../../../../src/device/transport/deviceBidirectionalTransport.js';
@@ -36,11 +37,12 @@ describe('EStim2bDeviceLogic', () => {
         transport: MockProxy<DeviceBidirectionalTransport>,
         validatorFactory: JsonSchemaValidatorFactory = createValidatorFactory(),
     ): Promise<Device> {
+        protocol.isResponseMatchingMessage.mockReturnValue(true);
         protocol.encode.mockReturnValueOnce(Buffer.from(''));
         transport.sendAndAwaitReceive.mockResolvedValueOnce(Buffer.from('status'));
         protocol.decode.mockReturnValueOnce({ message: status });
 
-        const logic = await EStim2bDeviceLogic.create(protocol, transport);
+        const logic = await EStim2bDeviceLogic.create(protocol, new ProtocolClient(protocol, transport));
 
         for (const fn of [protocol.createGetStatusCommand, protocol.encode, protocol.decode, transport.sendAndAwaitReceive]) {
             fn.mockClear();
