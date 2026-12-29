@@ -49,8 +49,7 @@ describe('REST API', () => {
                 deviceId: TEST_DEVICE_ID,
                 deviceName: testDeviceName,
                 provider: 'virtual',
-                deviceModel: 'randomGenerator',
-                fwVersion: '1.0.0',
+                info: { deviceModel: 'randomGenerator', fwVersion: '1.0.0' },
                 state: 'READY',
                 type: 'virtual',
                 attributes: expect.objectContaining({

@@ -43,12 +43,11 @@ export type DeviceNotification<TNotifications extends DeviceNotifications> =
  */
 export type DeviceAttributes<S extends TObject = TObject> = { schema: S, values: Mutable<Static<S>> };
 
-/** What the device is, e.g. reported during the handshake. */
-type DeviceInfo = {
-    deviceModel?: string;
-    fwVersion?: string | number;
-    protocolVersion?: number;
-};
+/**
+ * What the device tells about itself, e.g. its firmware version. Differs per protocol, the core device only passes it on to
+ * clients. `deviceModel` and `fwVersion` mean the same for all protocols having them.
+ */
+export type DeviceInfo = Record<string, string | number | undefined>;
 
 /** What a logic tells the core device without being asked. */
 type DeviceLogicEventMap<TNotifications extends DeviceNotifications = NoDeviceNotifications> = {

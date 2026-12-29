@@ -1,9 +1,14 @@
 import type DeviceState from './deviceState.js';
 import type { DeviceId } from './deviceId.js';
 import type { JsonObject } from '../types.js';
+import type { DeviceInfo } from './logic/deviceLogic.js';
 import type { TransportInfo } from './transport/deviceReadableTransport.js';
 
-type SerializedDeviceBase = {
+export type SerializedDevice = {
+    /** Identifies the protocol, e.g. `zc95`. */
+    type: string;
+    /** What the device tells about itself, differs per protocol. */
+    info: DeviceInfo;
     connectedSince: Date;
     deviceId: DeviceId;
     deviceName: string;
@@ -20,38 +25,3 @@ type SerializedDeviceBase = {
     /** The connection, e.g. `{ type: 'ble', rssi: -90 }`; missing for devices without a transport of their own. */
     transport?: TransportInfo;
 };
-
-type SerializedSlvCtrlPlusDevice = SerializedDeviceBase & {
-    type: 'slvCtrlPlus';
-    deviceModel: string;
-    fwVersion: number;
-    protocolVersion: number;
-};
-
-type SerializedButtplugIoDevice = SerializedDeviceBase & {
-    type: 'buttplugIo';
-    deviceModel: string;
-};
-
-type SerializedVirtualDevice = SerializedDeviceBase & {
-    type: 'virtual';
-    deviceModel: string;
-    fwVersion: string;
-};
-
-type SerializedZc95Device = SerializedDeviceBase & {
-    type: 'zc95';
-    fwVersion: string;
-};
-
-type SerializedEStim2bDevice = SerializedDeviceBase & {
-    type: 'estim2b';
-    fwVersion: string;
-};
-
-export type SerializedDevice =
-    | SerializedSlvCtrlPlusDevice
-    | SerializedButtplugIoDevice
-    | SerializedVirtualDevice
-    | SerializedZc95Device
-    | SerializedEStim2bDevice;

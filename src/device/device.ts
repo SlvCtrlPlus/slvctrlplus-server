@@ -10,7 +10,7 @@ import type JsonSchemaValidatorFactory from '../schemaValidation/JsonSchemaValid
 import type JsonSchemaValidator from '../schemaValidation/JsonSchemaValidator.js';
 import { SequentialTaskQueue } from '@timesplinter/sequential-task-queue';
 import DeviceClosedError from './deviceClosedError.js';
-import type { AnyDeviceLogic, DeviceAttributeValues, DeviceAttributes, DeviceNotification, DeviceNotifications } from './logic/deviceLogic.js';
+import type { AnyDeviceLogic, DeviceAttributeValues, DeviceAttributes, DeviceInfo, DeviceNotification, DeviceNotifications } from './logic/deviceLogic.js';
 import type DeviceReadableTransport from './transport/deviceReadableTransport.js';
 import type { TransportInfo } from './transport/deviceReadableTransport.js';
 import { logError } from '../util/error.js';
@@ -217,19 +217,10 @@ export default class Device {
         return this.logic.type;
     }
 
+    /** What the device tells about itself, e.g. `{ fwVersion: '1.2.3' }`. Differs per protocol. */
     @Expose()
-    protected get deviceModel(): string | undefined {
-        return this.logic.info.deviceModel;
-    }
-
-    @Expose()
-    protected get fwVersion(): string | number | undefined {
-        return this.logic.info.fwVersion;
-    }
-
-    @Expose()
-    protected get protocolVersion(): number | undefined {
-        return this.logic.info.protocolVersion;
+    protected get info(): DeviceInfo {
+        return this.logic.info;
     }
 
     /** e.g. `{ type: 'ble', rssi: -90 }`, none for devices without a transport of their own. */

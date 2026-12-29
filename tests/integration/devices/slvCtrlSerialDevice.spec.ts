@@ -89,8 +89,7 @@ describe('SlvCtrl serial device provider', () => {
                     },
                 },
             },
-            deviceModel: deviceType,
-            fwVersion: 1,
+            info: { deviceModel: deviceType, fwVersion: 1 },
         };
 
         expect(payload).toMatchObject(expectedDeviceObject);

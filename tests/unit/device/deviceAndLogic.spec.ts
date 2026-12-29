@@ -165,8 +165,7 @@ describe('Device and its logic', () => {
         expect(device.getDeviceData()).toEqual({ level: 1, boost: false, battery: 90 });
         expect(serialized).toMatchObject({
             type: 'test',
-            deviceModel: 'model',
-            fwVersion: '1.2.3',
+            info: { deviceModel: 'model', fwVersion: '1.2.3' },
             attributes: {
                 schema: { properties: { level: { maximum: 10 } } },
                 values: { level: 1, boost: false, battery: 90 },
