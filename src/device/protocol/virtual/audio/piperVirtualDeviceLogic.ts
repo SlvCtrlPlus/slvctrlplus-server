@@ -8,12 +8,13 @@ import { logError } from '../../../../util/error.js';
 import { spawnProcess } from '../../../../util/process.js';
 import type { PiperVirtualDeviceConfig } from './piperVirtualDeviceConfig.js';
 import DevNullStream from '../../../../util/devNullStream.js';
-import { VIRTUAL_DEVICE_FIRMWARE_VERSION, VIRTUAL_DEVICE_TYPE } from '../virtualDeviceInfo.js';
+import { VIRTUAL_DEVICE_TYPE } from '../virtualDeviceType.js';
+import { piperAttributesSchema } from './piperAttributesSchema.js';
+import type { PiperAttributesSchema } from './piperAttributesSchema.js';
 import type { Static } from '@sinclair/typebox';
 import { Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import { BITS_PER_BYTE } from '../../../../util/numbers.js';
-import { strProperty, boolProperty, writeOnlyProperty } from '../../../attribute/attributeSchema.js';
 
 const PiperModelMetadataSchema = Type.Object({
     num_speakers: Type.Optional(Type.Number()),
@@ -27,24 +28,14 @@ type PiperModelMetadata = Static<typeof PiperModelMetadataSchema>;
 
 type PiperProcess = ChildProcessByStdio<Writable, Readable, Readable>;
 
-// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
-const piperAttributesSchema = () => Type.Object({
-    text: writeOnlyProperty(strProperty({ label: 'Text' })),
-    queuing: boolProperty({ label: 'Queuing enabled' }),
-}, { additionalProperties: false });
-
-type PiperAttributesSchema = ReturnType<typeof piperAttributesSchema>;
-
 export default class PiperVirtualDeviceLogic implements DeviceLogic<PiperAttributesSchema> {
     private static readonly stdoutDrainIdleTimeoutMs = 500;
 
     public readonly type = VIRTUAL_DEVICE_TYPE;
 
-    public readonly info = { deviceModel: 'piper', fwVersion: VIRTUAL_DEVICE_FIRMWARE_VERSION };
+    public readonly info = { deviceModel: 'piper', fwVersion: '1.0.0' };
 
     private readonly logger: Logger;
-
-    private readonly schema = piperAttributesSchema();
 
     private queuing = false;
 
@@ -78,7 +69,7 @@ export default class PiperVirtualDeviceLogic implements DeviceLogic<PiperAttribu
     }
 
     public getAttributes(): DeviceAttributes<PiperAttributesSchema> {
-        return { schema: this.schema, values: { queuing: this.queuing } };
+        return { schema: piperAttributesSchema, values: { queuing: this.queuing } };
     }
 
     /** `queuing` first, so a text sent together with it is queued according to the new setting. */

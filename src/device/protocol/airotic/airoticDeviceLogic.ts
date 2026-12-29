@@ -8,7 +8,7 @@ import type DeviceReadableTransport from '../../transport/deviceReadableTranspor
 import { HALF_FACTOR, MIN_AS_SECONDS, SECOND_AS_MILLISECONDS } from '../../../util/numbers.js';
 import { hasExactLength } from '../../../util/typeUtils.js';
 import { BYTE_MAX } from '../../../util/numbers.js';
-import airoticAttributesSchema from './airoticAttributesSchema.js';
+import { airoticAttributesSchema } from './airoticAttributesSchema.js';
 import type { AiroticAttributesSchema, AiroticAttributeValues, BpmTrend } from './airoticAttributesSchema.js';
 import { hsvByteToRgb } from '../../../util/color.js';
 
@@ -62,7 +62,7 @@ export default class AiroticDeviceLogic implements DeviceLogic<AiroticAttributes
         this.messageResponseHandler = messageResponseHandler;
         this.events = events;
         this.logger = logger;
-        this.attributes = { schema: airoticAttributesSchema(), values: AiroticDeviceLogic.parseAdvertisedColors(manufacturerData) };
+        this.attributes = { schema: airoticAttributesSchema, values: AiroticDeviceLogic.parseAdvertisedColors(manufacturerData) };
 
         transport.onReceive(data => this.onReceiveTransportData(data));
     }

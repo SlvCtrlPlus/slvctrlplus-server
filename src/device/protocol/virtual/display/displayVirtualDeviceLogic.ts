@@ -1,26 +1,17 @@
-import { Type } from '@sinclair/typebox';
 import type { DeviceLogic, DeviceAttributes, UpdateHandlers } from '../../../logic/deviceLogic.js';
-import { strProperty } from '../../../attribute/attributeSchema.js';
-import { VIRTUAL_DEVICE_FIRMWARE_VERSION, VIRTUAL_DEVICE_TYPE } from '../virtualDeviceInfo.js';
-
-// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
-const displayAttributesSchema = () => Type.Object({
-    content: strProperty({ label: 'Content' }),
-}, { additionalProperties: false });
-
-type DisplayAttributesSchema = ReturnType<typeof displayAttributesSchema>;
+import { VIRTUAL_DEVICE_TYPE } from '../virtualDeviceType.js';
+import { displayAttributesSchema } from './displayAttributesSchema.js';
+import type { DisplayAttributesSchema } from './displayAttributesSchema.js';
 
 export default class DisplayVirtualDeviceLogic implements DeviceLogic<DisplayAttributesSchema> {
     public readonly type = VIRTUAL_DEVICE_TYPE;
 
-    public readonly info = { deviceModel: 'display', fwVersion: VIRTUAL_DEVICE_FIRMWARE_VERSION };
-
-    private readonly schema = displayAttributesSchema();
+    public readonly info = { deviceModel: 'display', fwVersion: '1.0.0' };
 
     private content = '';
 
     public getAttributes(): DeviceAttributes<DisplayAttributesSchema> {
-        return { schema: this.schema, values: { content: this.content } };
+        return { schema: displayAttributesSchema, values: { content: this.content } };
     }
 
     public updateHandlers(): UpdateHandlers<DisplayAttributesSchema> {

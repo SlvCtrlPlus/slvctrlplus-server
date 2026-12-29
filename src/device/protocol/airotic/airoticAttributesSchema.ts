@@ -13,8 +13,7 @@ const bpmTrendChoices = [
     { value: 'stable', label: 'Stable' },
 ] as const;
 
-// eslint-disable-next-line @typescript-eslint/explicit-function-return-type, @typescript-eslint/explicit-module-boundary-types
-const airoticAttributesSchema = () => Type.Object({
+export const airoticAttributesSchema = Type.Object({
     // unknown until the bottle advertises them or they're set
     restColor: Type.Optional(strProperty({ label: 'Rest Color', pattern: RGB_COLOR_PATTERN })),
     breathInColor: Type.Optional(strProperty({ label: 'Breath In Color', pattern: RGB_COLOR_PATTERN })),
@@ -24,10 +23,8 @@ const airoticAttributesSchema = () => Type.Object({
     bpmTrend: Type.Optional(readOnlyProperty(choiceProperty(strProperty({ label: 'BPM Trend' }), { choices: bpmTrendChoices }))),
 }, { additionalProperties: false });
 
-export type AiroticAttributesSchema = ReturnType<typeof airoticAttributesSchema>;
+export type AiroticAttributesSchema = typeof airoticAttributesSchema;
 
 export type AiroticAttributeValues = Static<AiroticAttributesSchema>;
 
 export type BpmTrend = NonNullable<AiroticAttributeValues['bpmTrend']>;
-
-export default airoticAttributesSchema;

@@ -1,25 +1,15 @@
 import say from 'say';
-import { Type } from '@sinclair/typebox';
 import type { DeviceLogic, DeviceAttributes, UpdateHandlers } from '../../../logic/deviceLogic.js';
 import type Logger from '../../../../logging/Logger.js';
 import type { TtsVirtualDeviceConfig } from './ttsVirtualDeviceConfig.js';
-import { strProperty, boolProperty, intProperty, readOnlyProperty, writeOnlyProperty } from '../../../attribute/attributeSchema.js';
-import { VIRTUAL_DEVICE_FIRMWARE_VERSION, VIRTUAL_DEVICE_TYPE } from '../virtualDeviceInfo.js';
-
-// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
-const ttsAttributesSchema = () => Type.Object({
-    text: writeOnlyProperty(strProperty({ label: 'Text' })),
-    speaking: readOnlyProperty(boolProperty({ label: 'Currently speaking' })),
-    queuing: boolProperty({ label: 'Queuing enabled' }),
-    queueLength: readOnlyProperty(intProperty({ label: 'Queue length' })),
-}, { additionalProperties: false });
-
-type TtsAttributesSchema = ReturnType<typeof ttsAttributesSchema>;
+import { VIRTUAL_DEVICE_TYPE } from '../virtualDeviceType.js';
+import { ttsAttributesSchema } from './ttsAttributesSchema.js';
+import type { TtsAttributesSchema } from './ttsAttributesSchema.js';
 
 export default class TtsVirtualDeviceLogic implements DeviceLogic<TtsAttributesSchema> {
     public readonly type = VIRTUAL_DEVICE_TYPE;
 
-    public readonly info = { deviceModel: 'tts', fwVersion: VIRTUAL_DEVICE_FIRMWARE_VERSION };
+    public readonly info = { deviceModel: 'tts', fwVersion: '1.0.0' };
 
     /** Speech progress is only read by the device when polled. */
     public readonly pollInterval = 175;
@@ -27,8 +17,6 @@ export default class TtsVirtualDeviceLogic implements DeviceLogic<TtsAttributesS
     private readonly config: TtsVirtualDeviceConfig;
 
     private readonly logger: Logger;
-
-    private readonly schema = ttsAttributesSchema();
 
     private queuing = false;
 
@@ -46,7 +34,7 @@ export default class TtsVirtualDeviceLogic implements DeviceLogic<TtsAttributesS
 
     public getAttributes(): DeviceAttributes<TtsAttributesSchema> {
         return {
-            schema: this.schema,
+            schema: ttsAttributesSchema,
             values: { speaking: undefined !== this.currentSpeech, queuing: this.queuing, queueLength: this.ttsEntries.length },
         };
     }
