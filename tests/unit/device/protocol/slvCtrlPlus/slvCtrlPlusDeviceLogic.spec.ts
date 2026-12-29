@@ -7,6 +7,7 @@ import Device from '../../../../../src/device/device.js';
 import type DeviceBidirectionalTransport from '../../../../../src/device/transport/deviceBidirectionalTransport.js';
 import type Logger from '../../../../../src/logging/Logger.js';
 import { DeviceId } from '../../../../../src/device/deviceId.js';
+import AttributeValidator from '../../../../../src/device/attribute/attributeValidator.js';
 import { createValidatorFactory } from '../../../schemaValidation/createValidatorFactory.js';
 
 describe('SlvCtrlPlusDeviceLogic', () => {
@@ -42,7 +43,7 @@ describe('SlvCtrlPlusDeviceLogic', () => {
         const device = new Device(
             { deviceId: DeviceId.create('foo-bar-baz'), deviceName: 'Aston Martin', provider: 'dummy', connectedSince: new Date() },
             logic,
-            createValidatorFactory(),
+            new AttributeValidator(createValidatorFactory(), createLogger()),
             new EventEmitter(),
             createLogger(),
         );

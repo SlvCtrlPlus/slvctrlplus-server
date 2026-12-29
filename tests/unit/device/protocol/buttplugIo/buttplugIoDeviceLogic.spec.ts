@@ -8,6 +8,7 @@ import { DeviceId } from '../../../../../src/device/deviceId.js';
 import DeviceState from '../../../../../src/device/deviceState.js';
 import Device from '../../../../../src/device/device.js';
 import Logger from '../../../../../src/logging/Logger.js';
+import AttributeValidator from '../../../../../src/device/attribute/attributeValidator.js';
 import { createValidatorFactory } from '../../../schemaValidation/createValidatorFactory.js';
 
 describe('ButtplugIoDeviceLogic', () => {
@@ -38,7 +39,7 @@ describe('ButtplugIoDeviceLogic', () => {
         return new Device(
             { deviceId: DeviceId.create('device-id'), deviceName: 'device name', provider: 'deviceProvider', connectedSince: new Date() },
             new ButtplugIoDeviceLogic(buttplugDevice, new EventEmitter(), logger),
-            createValidatorFactory(),
+            new AttributeValidator(createValidatorFactory(), logger),
             new EventEmitter(),
             logger,
         );

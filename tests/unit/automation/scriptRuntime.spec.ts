@@ -15,6 +15,7 @@ import Logger from '../../../src/logging/Logger.js';
 import { DeviceId } from '../../../src/device/deviceId.js';
 import { strProperty } from '../../../src/device/attribute/attributeSchema.js';
 import assert from 'assert';
+import AttributeValidator from '../../../src/device/attribute/attributeValidator.js';
 import { createValidatorFactory } from '../schemaValidation/createValidatorFactory.js';
 
 // ---------------------------------------------------------------------------
@@ -39,7 +40,7 @@ class StubDevice extends Device {
         super(
             { deviceId: id, deviceName: name, provider: 'test', connectedSince: new Date() },
             logic,
-            createValidatorFactory(),
+            new AttributeValidator(createValidatorFactory(), logger),
             new EventEmitter(),
             logger,
         );

@@ -3,10 +3,7 @@ import DeviceState from './deviceState.js';
 import type { EventEmitter } from 'events';
 import type { DeviceId } from './deviceId.js';
 import type Logger from '../logging/Logger.js';
-import { TypeGuard } from '@sinclair/typebox';
-import type { TObject, TSchema } from '@sinclair/typebox';
-import type JsonSchemaValidatorFactory from '../schemaValidation/JsonSchemaValidatorFactory.js';
-import type JsonSchemaValidator from '../schemaValidation/JsonSchemaValidator.js';
+import type AttributeValidator from './attribute/attributeValidator.js';
 import { SequentialTaskQueue } from '@timesplinter/sequential-task-queue';
 import DeviceClosedError from './deviceClosedError.js';
 import type { AnyDeviceLogic, DeviceAttributes, DeviceInfo, DeviceNotification, DeviceNotifications } from './logic/deviceLogic.js';
@@ -101,12 +98,7 @@ export default class Device {
     /** The connection to the device, if it has one. Closed after the logic; the device closes when it closes. */
     private readonly transport: ManagedTransport | undefined;
 
-    private readonly validatorFactory: JsonSchemaValidatorFactory;
-
-    private validator: JsonSchemaValidator<TObject>;
-
-    /** The last warning about data not matching the schema, so it's logged once and not on every refresh. */
-    private dataWarning: string | undefined;
+    private readonly attributeValidator: AttributeValidator;
 
     private closePromise?: Promise<void>;
 
@@ -118,7 +110,7 @@ export default class Device {
     public constructor(
         registrationInfo: DeviceRegistrationInfo,
         logic: AnyDeviceLogic,
-        validatorFactory: JsonSchemaValidatorFactory,
+        attributeValidator: AttributeValidator,
         eventEmitter: EventEmitter,
         logger: Logger,
         transport?: ManagedTransport,
@@ -128,13 +120,12 @@ export default class Device {
         this.provider = registrationInfo.provider;
         this.connectedSince = registrationInfo.connectedSince;
         this.logic = logic;
-        this.validatorFactory = validatorFactory;
-        this.validator = validatorFactory.create(logic.getAttributes().schema);
+        this.attributeValidator = attributeValidator;
         this.eventEmitter = eventEmitter;
         this.logger = logger.child({ name: `${Device.name}.${registrationInfo.deviceId}` });
         this.state = DeviceState.ready;
         this.transport = transport;
-        this.warnIfDataInvalid();
+        this.attributeValidator.warnIfInvalid(this.attributes);
         this.listenToLogic();
         this.listenToTransport();
     }
@@ -260,8 +251,8 @@ export default class Device {
     }
 
     /**
-     * Something changed without a call of the device: once it's its turn, `apply` it, adapt to a
-     * new schema and announce the device. Skipped if the device is closing or closed; failures are logged.
+     * Something changed without a call of the device: once it's its turn, `apply` it and
+     * announce the device. Skipped if the device is closing or closed; failures are logged.
      */
     private enqueueChange(apply?: () => void): void {
         this.operationQueue.push(() => {
@@ -270,7 +261,7 @@ export default class Device {
             }
 
             apply?.();
-            this.updateValidator();
+            this.attributeValidator.warnIfInvalid(this.attributes);
             this.updateLastRefresh();
         }).catch((e: unknown) => logError(this.logger, 'Could not handle a change of the device', e));
     }
@@ -294,7 +285,7 @@ export default class Device {
             await this.logic.poll?.();
         } finally {
             // also if it failed, as changes made before the failure are kept
-            this.updateValidator();
+            this.attributeValidator.warnIfInvalid(this.attributes);
             this.updateLastRefresh();
         }
     }
@@ -339,7 +330,7 @@ export default class Device {
                 }
 
                 if (!this.isValueFor(handler, key, value)) {
-                    errors.push(...this.checkAttribute(key, value));
+                    errors.push(...this.attributeValidator.check(this.attributes, key, value));
                     continue;
                 }
 
@@ -351,7 +342,7 @@ export default class Device {
                 }
 
                 // also if it failed, as changes made before the failure are kept
-                this.updateValidator();
+                this.attributeValidator.warnIfInvalid(this.attributes);
             }
         } finally {
             // a close started meanwhile keeps its state
@@ -362,7 +353,7 @@ export default class Device {
 
         // no handler, so none of them can be written: only find out why
         for (const [key, value] of pending) {
-            const reasons = this.checkAttribute(key, value);
+            const reasons = this.attributeValidator.check(this.attributes, key, value);
 
             if (reasons.length === 0) {
                 reasons.push({ path: `/${key}`, reason: 'invalid', message: 'can not be written' });
@@ -389,7 +380,7 @@ export default class Device {
                 await this.transport?.close();
             }
         } finally {
-            this.validator.dispose();
+            this.attributeValidator.dispose();
             this.state = DeviceState.closed;
             this.emit(DeviceEvent.deviceDisconnected);
         }
@@ -400,147 +391,11 @@ export default class Device {
      * here. The compiler can't verify that, it relies on this check.
      */
     private isValueFor<T>(handler: (value: T) => Promise<void>, key: string, value: unknown): value is T {
-        return this.checkAttribute(key, value).length === 0;
-    }
-
-    /** Errors of `value` for attribute `key`, checked against the current schema and values. */
-    private checkAttribute(key: string, value: unknown): DeviceUpdateError[] {
-        this.updateValidator();
-
-        const path = `/${key}`;
-        const { schema, values } = this.attributes;
-        const property = Object.hasOwn(schema.properties, key) ? schema.properties[key] : undefined;
-
-        if (property === undefined) {
-            return [{ path, reason: 'invalid', message: 'is not an attribute of the device' }];
-        }
-
-        const readOnlyPaths = Device.findReadOnlyPaths(property, value, path);
-
-        if (readOnlyPaths.length > 0) {
-            return readOnlyPaths.map(readOnlyPath => ({ path: readOnlyPath, reason: 'invalid', message: 'must not be written (read-only)' }));
-        }
-
-        if (this.validator.validate({ ...values, [key]: Device.deepMerge(values[key], value) })) {
-            return [];
-        }
-
-        // only errors of the sent values: stored values not matching the schema must not block the update
-        const sentPaths = Device.findValuePaths(value, path);
-        const isSent = (errorPath: string): boolean => sentPaths.some(sentPath =>
-            errorPath === sentPath || errorPath.startsWith(`${sentPath}/`) || sentPath.startsWith(`${errorPath}/`));
-
-        const errors = this.validator.getValidationErrors();
-        // the errors of the single choices of a `oneOf` (one per choice) only repeat the `oneOf` error
-        const oneOfSchemaPaths = errors.filter(error => error.keyword === 'oneOf').map(error => `${error.schemaPath}/`);
-
-        return errors.flatMap((error): DeviceUpdateError[] => {
-            if (oneOfSchemaPaths.some(oneOfSchemaPath => error.schemaPath.startsWith(oneOfSchemaPath))) {
-                return [];
-            }
-
-            const additionalProperty: unknown = error.params.additionalProperty;
-            const missingProperty: unknown = error.params.missingProperty;
-            const nestedProperty = typeof additionalProperty === 'string' ? additionalProperty : missingProperty;
-            const errorPath = typeof nestedProperty === 'string' ? `${error.instancePath}/${nestedProperty}` : error.instancePath;
-
-            if (!isSent(errorPath)) {
-                return [];
-            }
-
-            return typeof additionalProperty === 'string'
-                ? [{ path: errorPath, reason: 'invalid', message: 'is not an attribute of the device' }]
-                : [{ path: error.instancePath, reason: 'invalid', message: error.message ?? 'validation failed' }];
-        });
-    }
-
-    /**
-     * Creates a new validator if the schema of the logic changed (by content).
-     * The values are what the device reported, so they may not match the schema: only a warning.
-     */
-    private updateValidator(): void {
-        const { schema } = this.attributes;
-
-        if (!this.validator.isFor(schema)) {
-            try {
-                const validator = this.validatorFactory.create(schema);
-                this.validator.dispose();
-                this.validator = validator;
-            } catch (e: unknown) {
-                logError(this.logger, 'Could not switch to the new schema, still checking updates against the previous one', e);
-            }
-        }
-
-        this.warnIfDataInvalid();
+        return this.attributeValidator.check(this.attributes, key, value).length === 0;
     }
 
     private takeError(reason: string | undefined): void {
         this.state = undefined === reason ? DeviceState.ready : DeviceState.error;
         this.errorInfo = undefined === reason ? undefined : { reason, occurredAt: new Date() };
-    }
-
-    private warnIfDataInvalid(): void {
-        const warning = this.validator.validate(this.attributes.values) ? undefined : this.validator.getValidationErrorsAsText();
-
-        if (undefined !== warning && warning !== this.dataWarning) {
-            this.logger.warn(`Device data does not match the schema: ${warning}`);
-        }
-
-        this.dataWarning = warning;
-    }
-
-    /** JSON pointers of all values in `value`, objects are followed down to their values. */
-    private static findValuePaths(value: unknown, path: string): string[] {
-        if (typeof value !== 'object' || value === null || Array.isArray(value) || Object.keys(value).length === 0) {
-            return [path];
-        }
-
-        return Object.entries(value).flatMap(([key, nestedValue]) => Device.findValuePaths(nestedValue, `${path}/${key}`));
-    }
-
-    /** JSON pointers of all values in `value` the schema marks `readOnly`. */
-    private static findReadOnlyPaths(schema: TSchema, value: unknown, path: string): string[] {
-        if (schema.readOnly === true) {
-            return [path];
-        }
-
-        if (!TypeGuard.IsObject(schema) || typeof value !== 'object' || value === null || Array.isArray(value)) {
-            return [];
-        }
-
-        return Object.entries(value).flatMap(([key, nestedValue]) => {
-            const property = Object.hasOwn(schema.properties, key) ? schema.properties[key] : undefined;
-
-            return undefined === property || undefined === nestedValue ? [] : Device.findReadOnlyPaths(property, nestedValue, `${path}/${key}`);
-        });
-    }
-
-    /**
-     * Generic recursive deep-merge: object keys are merged recursively,
-     * scalars and arrays are replaced by the incoming value.
-     */
-    private static deepMerge(target: unknown, source: unknown): unknown {
-        if (
-            typeof target !== 'object' || target === null || Array.isArray(target)
-            || typeof source !== 'object' || source === null || Array.isArray(source)
-        ) {
-            return source;
-        }
-
-        const result: Record<string, unknown> = { ...target };
-
-        for (const [key, sourceVal] of Object.entries(source)) {
-            if (sourceVal !== undefined) {
-                // defined, not assigned: assigning `__proto__` would change the prototype instead of adding the key
-                Object.defineProperty(result, key, {
-                    value: Device.deepMerge(result[key], sourceVal),
-                    enumerable: true,
-                    writable: true,
-                    configurable: true,
-                });
-            }
-        }
-
-        return result;
     }
 }

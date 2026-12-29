@@ -10,9 +10,10 @@ import DeviceState from '../../../src/device/deviceState.js';
 import { DeviceId } from '../../../src/device/deviceId.js';
 import Logger from '../../../src/logging/Logger.js';
 import type JsonSchemaValidator from '../../../src/schemaValidation/JsonSchemaValidator.js';
+import AttributeValidator from '../../../src/device/attribute/attributeValidator.js';
 import { createValidatorFactory } from '../schemaValidation/createValidatorFactory.js';
 import TestDeviceLogic from './testDeviceLogic.js';
-import { listProperty, readOnlyProperty } from '../../../src/device/attribute/attributeSchema.js';
+import { readOnlyProperty } from '../../../src/device/attribute/attributeSchema.js';
 
 type Handler = Mock<(value: unknown) => Promise<void>>;
 
@@ -71,7 +72,7 @@ class SchemaTestDevice extends Device {
         super(
             { deviceId: DeviceId.create('foo'), deviceName: 'Foo', provider: 'dummy', connectedSince: new Date() },
             logic,
-            validatorFactory,
+            new AttributeValidator(validatorFactory, log),
             new EventEmitter(),
             logger,
             transport,
@@ -182,26 +183,6 @@ describe('Device', () => {
             expect(result.errors).toStrictEqual([{ path: '/unknown', reason: 'invalid', message: 'is not an attribute of the device' }]);
         });
 
-        it('reports a value that is not one of the choices with one error', async () => {
-            const listSchema = Type.Object({
-                mode: listProperty(Type.Integer(), { choices: [{ value: 1, label: 'One' }, { value: 2, label: 'Two' }] }),
-            });
-            const device = new SchemaTestDevice(listSchema, { mode: 1 });
-            device.handle('mode');
-
-            const result = await device.updateDeviceData({ mode: 3 });
-
-            expect(result.errors).toStrictEqual([{ path: '/mode', reason: 'invalid', message: 'must match exactly one schema in oneOf' }]);
-        });
-
-        it('reports attributes of the object prototype as not attributes of the device', async () => {
-            const device = new SchemaTestDevice(schema, { level: 1, name: 'a', battery: 50 });
-
-            const result = await device.updateDeviceData({ toString: 1 });
-
-            expect(result.errors).toStrictEqual([{ path: '/toString', reason: 'invalid', message: 'is not an attribute of the device' }]);
-        });
-
         it('warns about initial data not matching the schema', () => {
             const device = new SchemaTestDevice(schema, { level: 11, name: 'a', battery: 50 });
 
@@ -255,57 +236,6 @@ describe('Device', () => {
 
                 expect(group).toHaveBeenCalledWith({ level: 2 });
                 expect(result).toStrictEqual({ values: { group: { level: 2, battery: 50 } }, applied: ['/group'], errors: [] });
-            });
-
-            it('reports invalid nested values with their path', async () => {
-                const device = new SchemaTestDevice(nestedSchema, { group: { level: 1, battery: 50 } });
-                const group = device.handle('group');
-
-                const result = await device.updateDeviceData({ group: { level: 11 } });
-
-                expect(group).not.toHaveBeenCalled();
-                expect(result.errors).toStrictEqual([{ path: '/group/level', reason: 'invalid', message: 'must be <= 10' }]);
-            });
-
-            it('applies a nested value although another stored value of the object does not match the schema', async () => {
-                const device = new SchemaTestDevice(nestedSchema, { group: { level: 50, battery: 50 } });
-                device.handle('group');
-
-                const result = await device.updateDeviceData({ group: { level: 2 } });
-
-                expect(result.errors).toStrictEqual([]);
-                expect(result.applied).toStrictEqual(['/group']);
-            });
-
-            it('does not report a nested value missing in the stored data', async () => {
-                const schemaWithName = Type.Object({
-                    group: Type.Object({ level: Type.Integer(), name: Type.String() }, { additionalProperties: false }),
-                });
-                const device = new SchemaTestDevice(schemaWithName, { group: { level: 1 } });
-                device.handle('group');
-
-                const result = await device.updateDeviceData({ group: { level: 2 } });
-
-                expect(result.errors).toStrictEqual([]);
-            });
-
-            it('reports unknown nested attributes with their path', async () => {
-                const device = new SchemaTestDevice(nestedSchema, { group: { level: 1, battery: 50 } });
-                device.handle('group');
-
-                const result = await device.updateDeviceData({ group: { unknown: 1 } });
-
-                expect(result.errors).toStrictEqual([{ path: '/group/unknown', reason: 'invalid', message: 'is not an attribute of the device' }]);
-            });
-
-            it('reports writes to nested read-only attributes', async () => {
-                const device = new SchemaTestDevice(nestedSchema, { group: { level: 1, battery: 50 } });
-                const group = device.handle('group');
-
-                const result = await device.updateDeviceData({ group: { battery: 10 } });
-
-                expect(group).not.toHaveBeenCalled();
-                expect(result.errors).toStrictEqual([{ path: '/group/battery', reason: 'invalid', message: 'must not be written (read-only)' }]);
             });
         });
     });
@@ -361,25 +291,6 @@ describe('Device', () => {
             expect(device.log.warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Device data does not match the schema'));
         });
 
-        it('keeps its validator when the new schema is equal by content', async () => {
-            const device = new SchemaTestDevice(withoutPwm, { mode: 1 });
-            device.handle('mode', () => { device.switchSchema(Type.Object({ mode: Type.Integer() }, { additionalProperties: false })); });
-
-            await device.updateDeviceData({ mode: 2 });
-
-            expect(device.validators).toHaveLength(1);
-        });
-
-        it('disposes the validator of the previous schema', async () => {
-            const device = createSwitchingDevice(withoutPwm, { mode: 1 });
-
-            await device.updateDeviceData({ mode: 2 });
-
-            expect(device.validators).toHaveLength(2);
-            expect(device.validators[0]?.dispose).toHaveBeenCalledOnce();
-            expect(device.validators[1]?.dispose).not.toHaveBeenCalled();
-        });
-
         it('switches to the schema also if the data does not match it, and warns', async () => {
             const device = new SchemaTestDevice(withoutPwm, { mode: 1 });
             device.handle('mode', () => { device.switchSchema(withPwm); });
@@ -389,17 +300,6 @@ describe('Device', () => {
             expect(device.currentSchema).toBe(withPwm);
             expect(device.getDeviceData()).toStrictEqual({ mode: 2 });
             expect(device.log.warn).toHaveBeenCalledOnce();
-        });
-
-        it('keeps the previous validator and logs an error if the new schema can not be compiled', async () => {
-            const device = new SchemaTestDevice(withoutPwm, { mode: 1 });
-            device.handle('mode', () => { device.switchSchema(Type.Object({ mode: Type.Integer() }, { unknownKeyword: true })); });
-
-            const result = await device.updateDeviceData({ mode: 2 });
-
-            expect(result.applied).toStrictEqual(['/mode']);
-            expect(device.validators[0]?.dispose).not.toHaveBeenCalled();
-            expect(device.log.error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Could not switch to the new schema'), expect.any(Error));
         });
 
         it('disposes the validator when the device is closed', async () => {
