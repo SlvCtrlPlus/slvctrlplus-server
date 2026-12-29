@@ -5,7 +5,7 @@ import { Type } from '@sinclair/typebox';
 import type { TObject } from '@sinclair/typebox';
 import Device from '../../../src/device/device.js';
 import { DeviceEvent } from '../../../src/device/device.js';
-import type { AnyDeviceLogic, DeviceAttributeValues, DeviceLogic, DeviceLogicEventEmitter, DeviceAttributes, UpdateHandlers } from '../../../src/device/logic/deviceLogic.js';
+import type { AnyDeviceLogic, DeviceLogic, DeviceLogicEventEmitter, DeviceAttributes, UpdateHandlers } from '../../../src/device/logic/deviceLogic.js';
 import type { JsonObject } from '../../../src/types.js';
 import DeviceState from '../../../src/device/deviceState.js';
 import { DeviceId } from '../../../src/device/deviceId.js';
@@ -85,7 +85,7 @@ class TestLogic implements DeviceLogic<TObject, TestNotifications> {
         return this.closed();
     }
 
-    public push(values: DeviceAttributeValues): void {
+    public push(values: DeviceAttributes['values']): void {
         this.attributes = { ...this.attributes, values };
         this.events.emit('attributesChanged');
     }
@@ -196,13 +196,15 @@ describe('Device and its logic', () => {
         expect(device.getDeviceData()).toEqual({ level: 4, boost: false, battery: 50 });
     });
 
-    it('does not share its data with the logic', () => {
+    it('always has the current attributes of the logic, but only hands out copies of the values', () => {
         const logic = createLogic();
         const device = createDevice(logic);
 
         logic.attributes.values.level = 5;
+        device.getDeviceData().level = 7;
 
-        expect(device.getDeviceData()).toEqual({ level: 1, boost: false, battery: 90 });
+        expect(device.getDeviceData()).toEqual({ level: 5, boost: false, battery: 90 });
+        expect(logic.attributes.values.level).toBe(5);
     });
 
     describe('updateDeviceData', () => {
@@ -275,15 +277,17 @@ describe('Device and its logic', () => {
             expect(device.getDeviceData()).toEqual({ level: 3, boost: false, battery: 70 });
         });
 
-        it('is ignored after the device closed', async () => {
+        it('is not announced after the device closed', async () => {
             const logic = createLogic();
             const device = createDevice(logic);
+            const refreshed = vi.fn();
+            device.on(DeviceEvent.deviceRefreshed, refreshed);
             await device.close();
 
             logic.push({ level: 2, boost: false, battery: 70 });
             await flushQueue();
 
-            expect(device.getDeviceData()).toEqual({ level: 1, boost: false, battery: 90 });
+            expect(refreshed).not.toHaveBeenCalled();
         });
     });
 

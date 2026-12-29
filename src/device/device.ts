@@ -5,12 +5,11 @@ import type { DeviceId } from './deviceId.js';
 import type Logger from '../logging/Logger.js';
 import { TypeGuard } from '@sinclair/typebox';
 import type { TObject, TSchema } from '@sinclair/typebox';
-import { Value } from '@sinclair/typebox/value';
 import type JsonSchemaValidatorFactory from '../schemaValidation/JsonSchemaValidatorFactory.js';
 import type JsonSchemaValidator from '../schemaValidation/JsonSchemaValidator.js';
 import { SequentialTaskQueue } from '@timesplinter/sequential-task-queue';
 import DeviceClosedError from './deviceClosedError.js';
-import type { AnyDeviceLogic, DeviceAttributeValues, DeviceAttributes, DeviceInfo, DeviceNotification, DeviceNotifications } from './logic/deviceLogic.js';
+import type { AnyDeviceLogic, DeviceAttributes, DeviceInfo, DeviceNotification, DeviceNotifications } from './logic/deviceLogic.js';
 import type DeviceReadableTransport from './transport/deviceReadableTransport.js';
 import type { TransportInfo } from './transport/deviceReadableTransport.js';
 import { logError } from '../util/error.js';
@@ -33,7 +32,7 @@ export type DeviceUpdateError = { path: string, reason: DeviceUpdateErrorReason,
 
 export type DeviceUpdateResult = {
     /** The attribute values after the update. */
-    values: DeviceAttributeValues;
+    values: DeviceAttributes['values'];
     /** JSON pointers of the applied attributes. */
     applied: string[];
     errors: DeviceUpdateError[];
@@ -67,8 +66,8 @@ export type DeviceRegistrationInfo = {
 };
 
 /**
- * A connected device. Its attributes are owned by its logic, which talks to the hardware (see `DeviceLogic`);
- * the device calls the logic one call at a time and keeps the last state it got from it.
+ * A connected device. Its attributes are owned by its logic, which talks to the hardware (see `DeviceLogic`); the device
+ * doesn't store them. It calls the logic one call at a time.
  *
  * Not typed by its schema: the types are checked in the logic, the device checks values against the schema at runtime.
  */
@@ -94,10 +93,6 @@ export default class Device {
 
     @Expose()
     protected lastRefresh: Date | undefined;
-
-    /** The JSON Schema of the current attributes (shape, validation, metadata) and their values. */
-    @Expose()
-    protected attributes: DeviceAttributes;
 
     private readonly logic: AnyDeviceLogic;
 
@@ -128,16 +123,13 @@ export default class Device {
         logger: Logger,
         transport?: ManagedTransport,
     ) {
-        const { schema, values } = logic.getAttributes();
-
         this.deviceId = registrationInfo.deviceId;
         this.deviceName = registrationInfo.deviceName;
         this.provider = registrationInfo.provider;
         this.connectedSince = registrationInfo.connectedSince;
         this.logic = logic;
-        this.attributes = { schema, values: structuredClone(values) };
         this.validatorFactory = validatorFactory;
-        this.validator = validatorFactory.create(schema);
+        this.validator = validatorFactory.create(logic.getAttributes().schema);
         this.eventEmitter = eventEmitter;
         this.logger = logger.child({ name: `${Device.name}.${registrationInfo.deviceId}` });
         this.state = DeviceState.ready;
@@ -172,7 +164,7 @@ export default class Device {
         return this.operationQueue.push(async () => this.performRefresh());
     }
 
-    public getDeviceData(): DeviceAttributeValues {
+    public getDeviceData(): DeviceAttributes['values'] {
         return structuredClone(this.attributes.values);
     }
 
@@ -201,7 +193,7 @@ export default class Device {
      * 1. Not an attribute of the current schema, or read-only → error `invalid`, nothing sent
      * 2. Value doesn't match the current schema → error `invalid`, nothing sent
      * 3. Run its handler (device is busy meanwhile). Throws → error `failed`, otherwise applied
-     * 4. Take the state of the logic, so the next attribute is checked against the schema the device has now
+     * 4. The next attribute is checked against the schema the device has then
      *
      * Attributes without a handler → error `invalid`. Attributes whose turn comes after a close started → error
      * `failed`, nothing sent. In the error state, all attributes → error `failed`, nothing sent.
@@ -215,6 +207,12 @@ export default class Device {
     @Expose()
     protected get type(): string {
         return this.logic.type;
+    }
+
+    /** The JSON Schema of the current attributes (shape, validation, metadata) and their values. */
+    @Expose()
+    protected get attributes(): DeviceAttributes {
+        return this.logic.getAttributes();
     }
 
     /** What the device tells about itself, e.g. `{ fwVersion: '1.2.3' }`. Differs per protocol. */
@@ -262,8 +260,8 @@ export default class Device {
     }
 
     /**
-     * Something changed without a call of the device: once it's its turn, `apply` it, take the state of the logic
-     * and announce the device. Skipped if the device is closing or closed; failures are logged.
+     * Something changed without a call of the device: once it's its turn, `apply` it, adapt to a
+     * new schema and announce the device. Skipped if the device is closing or closed; failures are logged.
      */
     private enqueueChange(apply?: () => void): void {
         this.operationQueue.push(() => {
@@ -272,9 +270,9 @@ export default class Device {
             }
 
             apply?.();
-            this.takeLogicState();
+            this.updateValidator();
             this.updateLastRefresh();
-        }).catch((e: unknown) => logError(this.logger, 'Could not take over a change of the device', e));
+        }).catch((e: unknown) => logError(this.logger, 'Could not handle a change of the device', e));
     }
 
     private updateLastRefresh(): void
@@ -296,7 +294,7 @@ export default class Device {
             await this.logic.poll?.();
         } finally {
             // also if it failed, as changes made before the failure are kept
-            this.takeLogicState();
+            this.updateValidator();
             this.updateLastRefresh();
         }
     }
@@ -353,7 +351,7 @@ export default class Device {
                 }
 
                 // also if it failed, as changes made before the failure are kept
-                this.takeLogicState();
+                this.updateValidator();
             }
         } finally {
             // a close started meanwhile keeps its state
@@ -407,6 +405,8 @@ export default class Device {
 
     /** Errors of `value` for attribute `key`, checked against the current schema and values. */
     private checkAttribute(key: string, value: unknown): DeviceUpdateError[] {
+        this.updateValidator();
+
         const path = `/${key}`;
         const { schema, values } = this.attributes;
         const property = Object.hasOwn(schema.properties, key) ? schema.properties[key] : undefined;
@@ -455,23 +455,19 @@ export default class Device {
     }
 
     /**
-     * Copies the values, so the logic and the device never share it. Schemas are shared, they're not changed; a new
-     * one is only compiled if it differs by content.
-     * The values are what the device reported, so they're taken also if they don't match the schema, with a warning.
+     * Creates a new validator if the schema of the logic changed (by content).
+     * The values are what the device reported, so they may not match the schema: only a warning.
      */
-    private takeLogicState(): void {
-        const { schema, values } = this.logic.getAttributes();
+    private updateValidator(): void {
+        const { schema } = this.attributes;
 
-        this.attributes.values = structuredClone(values);
-
-        if (schema !== this.attributes.schema && !Value.Equal(schema, this.attributes.schema)) {
+        if (!this.validator.isFor(schema)) {
             try {
                 const validator = this.validatorFactory.create(schema);
                 this.validator.dispose();
                 this.validator = validator;
-                this.attributes.schema = schema;
             } catch (e: unknown) {
-                logError(this.logger, 'Could not switch to the new schema, keeping the previous one', e);
+                logError(this.logger, 'Could not switch to the new schema, still checking updates against the previous one', e);
             }
         }
 

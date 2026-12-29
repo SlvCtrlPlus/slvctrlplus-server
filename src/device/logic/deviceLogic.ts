@@ -2,9 +2,6 @@ import type { EventEmitter } from 'events';
 import type { Static, TObject, TReadonly, TSchema } from '@sinclair/typebox';
 import type { JsonObject, Mutable } from '../../types.js';
 
-/** Attribute values of a device, keyed by attribute name. */
-export type DeviceAttributeValues = Record<string, unknown>;
-
 /** Keys of the writable attributes; of all schemas if `S` is a union, e.g. one per mode. */
 type WritableKey<S extends TObject> = S extends TObject<infer P>
     ? { [K in keyof P]-?: P[K] extends TReadonly<TSchema> ? never : K }[keyof P]
