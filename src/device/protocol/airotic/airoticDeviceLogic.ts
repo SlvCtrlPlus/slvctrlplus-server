@@ -1,5 +1,4 @@
-import type { EventEmitter } from 'events';
-import type { DeviceLogic, DeviceLogicEventMap, DeviceLogicState, UpdateHandlers } from '../../logic/deviceLogic.js';
+import type { DeviceLogic, DeviceLogicEventEmitter, DeviceLogicState, UpdateHandlers } from '../../logic/deviceLogic.js';
 import type Logger from '../../../logging/Logger.js';
 import type MessageResponseHandler from '../messageResponseHandler.js';
 import AiroticProtocol from './airoticProtocol.js';
@@ -29,7 +28,7 @@ export type AiroticDeviceNotifications = {
     };
 };
 
-type AiroticEventMap = DeviceLogicEventMap<AiroticDeviceNotifications>;
+type AiroticEventEmitter = DeviceLogicEventEmitter<AiroticDeviceNotifications>;
 
 /** Read-only for clients, but the logic sets them. */
 type AiroticValues = { -readonly [K in keyof AiroticAttributeValues]: AiroticAttributeValues[K] };
@@ -42,7 +41,7 @@ export default class AiroticDeviceLogic implements DeviceLogic<AiroticAttributes
 
     public readonly info = {};
 
-    public readonly events: EventEmitter<AiroticEventMap>;
+    public readonly events: AiroticEventEmitter;
 
     private readonly messageResponseHandler: MessageResponseHandler<AiroticProtocol>;
 
@@ -65,7 +64,7 @@ export default class AiroticDeviceLogic implements DeviceLogic<AiroticAttributes
         messageResponseHandler: MessageResponseHandler<AiroticProtocol>,
         transport: Pick<BleUartDeviceTransport, 'onReceive'>,
         manufacturerData: Buffer | undefined,
-        events: EventEmitter<AiroticEventMap>,
+        events: AiroticEventEmitter,
         logger: Logger,
     ) {
         this.messageResponseHandler = messageResponseHandler;

@@ -347,10 +347,8 @@ export default class Device {
                     continue;
                 }
 
-                const invalid = this.checkAttribute(key, value);
-
-                if (invalid.length > 0) {
-                    errors.push(...invalid);
+                if (!this.isValueFor(handler, key, value)) {
+                    errors.push(...this.checkAttribute(key, value));
                     continue;
                 }
 
@@ -399,6 +397,14 @@ export default class Device {
             this.state = DeviceState.closed;
             this.emit(DeviceEvent.deviceDisconnected);
         }
+    }
+
+    /**
+     * Whether `handler`, the one of attribute `key`, can take `value`: the type it takes is derived from the schema checked
+     * here. The compiler can't verify that, it relies on this check.
+     */
+    private isValueFor<T>(handler: (value: T) => Promise<void>, key: string, value: unknown): value is T {
+        return this.checkAttribute(key, value).length === 0;
     }
 
     /** Errors of `value` for attribute `key`, checked against the current schema and values. */

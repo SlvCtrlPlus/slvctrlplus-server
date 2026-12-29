@@ -1,5 +1,4 @@
-import type { EventEmitter } from 'events';
-import type { DeviceLogic, DeviceLogicEventMap, DeviceLogicState, UpdateHandlers } from '../../logic/deviceLogic.js';
+import type { DeviceLogic, DeviceLogicEventEmitter, DeviceLogicState, UpdateHandlers } from '../../logic/deviceLogic.js';
 import type { PowerStatusMsgResponse } from './zc95MessageFactory.js';
 import type Zc95MessageFactory from './zc95MessageFactory.js';
 import type { MsgResponse } from './zc95Protocol.js';
@@ -33,7 +32,7 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
 
     public readonly type = 'zc95';
 
-    public readonly events: EventEmitter<DeviceLogicEventMap>;
+    public readonly events: DeviceLogicEventEmitter;
 
     private readonly protocol: Zc95Protocol;
 
@@ -55,7 +54,7 @@ export default class Zc95DeviceLogic implements DeviceLogic<Zc95AttributesSchema
         transport: Pick<DeviceTransport, 'onReceive'>,
         msgFactory: Zc95MessageFactory,
         messageResponseHandler: MessageResponseHandler<Zc95Protocol>,
-        events: EventEmitter<DeviceLogicEventMap>,
+        events: DeviceLogicEventEmitter,
         logger: Logger,
     ) {
         this.protocol = protocol;

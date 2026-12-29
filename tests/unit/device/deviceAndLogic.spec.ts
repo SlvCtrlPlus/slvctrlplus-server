@@ -5,7 +5,7 @@ import { Type } from '@sinclair/typebox';
 import type { TObject } from '@sinclair/typebox';
 import Device from '../../../src/device/device.js';
 import { DeviceEvent } from '../../../src/device/device.js';
-import type { AnyDeviceLogic, DeviceAttributeValues, DeviceLogic, DeviceLogicEventMap, DeviceLogicState, UpdateHandlers } from '../../../src/device/logic/deviceLogic.js';
+import type { AnyDeviceLogic, DeviceAttributeValues, DeviceLogic, DeviceLogicEventEmitter, DeviceLogicState, UpdateHandlers } from '../../../src/device/logic/deviceLogic.js';
 import type { JsonObject } from '../../../src/types.js';
 import DeviceState from '../../../src/device/deviceState.js';
 import { DeviceId } from '../../../src/device/deviceId.js';
@@ -33,7 +33,7 @@ class TestLogic implements DeviceLogic<TObject, TestNotifications> {
 
     public readonly info = { deviceModel: 'model', fwVersion: '1.2.3' };
 
-    public readonly events: EventEmitter<DeviceLogicEventMap<TestNotifications>>;
+    public readonly events: DeviceLogicEventEmitter<TestNotifications>;
 
     public readonly pollInterval = 250;
 
@@ -69,7 +69,7 @@ class TestLogic implements DeviceLogic<TObject, TestNotifications> {
         }),
     };
 
-    public constructor(events: EventEmitter<DeviceLogicEventMap<TestNotifications>>) {
+    public constructor(events: DeviceLogicEventEmitter<TestNotifications>) {
         this.events = events;
     }
 

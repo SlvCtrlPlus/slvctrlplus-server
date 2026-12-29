@@ -1,6 +1,5 @@
-import type { EventEmitter } from 'events';
 import type { ButtplugClientDevice } from 'buttplug';
-import type { DeviceLogic, DeviceLogicEventMap, DeviceLogicState, UpdateHandlers } from '../../logic/deviceLogic.js';
+import type { DeviceLogic, DeviceLogicEventEmitter, DeviceLogicState, UpdateHandlers } from '../../logic/deviceLogic.js';
 import type Logger from '../../../logging/Logger.js';
 import buttplugIoAttributesSchema from './buttplugIoAttributesSchema.js';
 import type {
@@ -10,8 +9,6 @@ import type {
     ButtplugIoDescriptor,
     ButtplugIoSensorDescriptor,
 } from './buttplugIoAttributesSchema.js';
-
-type ButtplugIoEventMap = DeviceLogicEventMap;
 
 /** Sensors are read-only for clients, but the logic sets them. */
 type ButtplugIoValues = { -readonly [K in keyof ButtplugIoAttributeValues]: ButtplugIoAttributeValues[K] };
@@ -26,7 +23,7 @@ export default class ButtplugIoDeviceLogic implements DeviceLogic<ButtplugIoAttr
 
     public readonly info: { deviceModel: string };
 
-    public readonly events: EventEmitter<ButtplugIoEventMap>;
+    public readonly events: DeviceLogicEventEmitter;
 
     private readonly buttplugClientDevice: ButtplugClientDevice;
 
@@ -38,7 +35,7 @@ export default class ButtplugIoDeviceLogic implements DeviceLogic<ButtplugIoAttr
 
     private readonly deviceRemovedHandler: () => void;
 
-    public constructor(buttplugClientDevice: ButtplugClientDevice, events: EventEmitter<ButtplugIoEventMap>, logger: Logger) {
+    public constructor(buttplugClientDevice: ButtplugClientDevice, events: DeviceLogicEventEmitter, logger: Logger) {
         const { descriptors, values } = ButtplugIoDeviceLogic.parseDevice(buttplugClientDevice);
 
         this.buttplugClientDevice = buttplugClientDevice;

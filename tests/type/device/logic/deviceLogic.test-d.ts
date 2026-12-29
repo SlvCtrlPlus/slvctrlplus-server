@@ -18,3 +18,10 @@ expectTypeOf(logic).toExtend<AnyDeviceLogic>();
 
 // --- one handler per writable attribute, typed by the schema ---
 expectTypeOf(logic.updateHandlers()).toEqualTypeOf<{ level: (value: number) => Promise<void> }>();
+
+// --- the core device can only call a handler with a value checked for it ---
+declare const anyHandler: ReturnType<AnyDeviceLogic['updateHandlers']>[string];
+declare const uncheckedValue: unknown;
+
+// @ts-expect-error the value isn't checked
+void anyHandler(uncheckedValue);

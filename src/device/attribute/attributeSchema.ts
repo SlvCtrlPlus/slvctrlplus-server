@@ -108,8 +108,8 @@ export const choiceProperty = <T extends ListableMemberSchema, const V extends S
 }): TUnsafe<V> => Type.Unsafe<V>(listProperty(base, { choices: [...options.choices] }));
 
 /**
- * Marks a property as read-only: its value type becomes `readonly` (so it is excluded from
- * `DeviceUpdate`) and `Device.updateDeviceData` rejects writes to it at runtime.
+ * Marks a property as read-only: its value type becomes `readonly` (so it gets no
+ * update handler) and `Device.updateDeviceData` rejects writes to it at runtime.
  * @example
  * readOnlyProperty(boolProperty({ label: 'Channels joined' }))
  */

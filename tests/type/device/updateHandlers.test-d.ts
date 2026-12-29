@@ -1,5 +1,6 @@
 import { expectTypeOf } from 'vitest';
 import type { UpdateHandlers } from '../../../src/device/logic/deviceLogic.js';
+import type { ButtplugIoAttributesSchema } from '../../../src/device/protocol/buttplugIo/buttplugIoAttributesSchema.js';
 import type { EStim2bAttributesSchema } from '../../../src/device/protocol/estim2b/estim2bAttributesSchema.js';
 import type { EStim2bMode } from '../../../src/device/protocol/estim2b/estim2bProtocol.js';
 import type { Zc95AttributesSchema } from '../../../src/device/protocol/zc95/zc95AttributesSchema.js';
@@ -37,3 +38,8 @@ type Zc95Handlers = UpdateHandlers<Zc95AttributesSchema>;
 expectTypeOf<keyof Zc95Handlers>().toEqualTypeOf<'activePattern' | 'patternStarted' | 'powerChannels' | 'patternAttributes'>();
 expectTypeOf<Parameters<Zc95Handlers['patternStarted']>[0]>().toEqualTypeOf<boolean>();
 expectTypeOf<Parameters<Zc95Handlers['powerChannels']>[0]>().toExtend<{ 1?: number; 2?: number; 3?: number; 4?: number }>();
+
+export const tooNarrow: UpdateHandlers<ButtplugIoAttributesSchema> = {
+    // @ts-expect-error a handler must take every value of the attribute (number or boolean)
+    'Vibrate-0': async (value: number) => { void value; },
+};

@@ -12,7 +12,7 @@ import {
     strProperty,
     writeOnlyProperty,
 } from '../../../src/device/attribute/attributeSchema.js';
-import type { DeviceUpdate } from '../../../src/device/logic/deviceLogic.js';
+import type { UpdateHandlers } from '../../../src/device/logic/deviceLogic.js';
 
 // --- Scalar properties ---
 expectTypeOf<Static<ReturnType<typeof intProperty>>>().toEqualTypeOf<number>();
@@ -41,12 +41,11 @@ const schema = Type.Object({
     battery: readOnlyProperty(intProperty({ label: 'Battery' })),
 });
 expectTypeOf<Static<typeof schema>>().toEqualTypeOf<{ level: number; readonly battery: number }>();
-expectTypeOf<{ level: number }>().toExtend<DeviceUpdate<typeof schema>>();
-expectTypeOf<{ battery: number }>().not.toExtend<DeviceUpdate<typeof schema>>();
+expectTypeOf<UpdateHandlers<typeof schema>>().toEqualTypeOf<{ level: (value: number) => Promise<void> }>();
 
 // --- writeOnlyProperty makes the attribute optional in data, but keeps it writable ---
 const actionSchema = Type.Object({
     reboot: writeOnlyProperty(boolProperty({ label: 'Reboot' })),
 });
 expectTypeOf<Static<typeof actionSchema>>().toEqualTypeOf<{ reboot?: boolean }>();
-expectTypeOf<{ reboot: true }>().toExtend<DeviceUpdate<typeof actionSchema>>();
+expectTypeOf<UpdateHandlers<typeof actionSchema>>().toEqualTypeOf<{ reboot: (value: boolean) => Promise<void> }>();

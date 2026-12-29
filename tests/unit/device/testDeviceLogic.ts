@@ -1,7 +1,7 @@
 import { EventEmitter } from 'events';
 import { vi } from 'vitest';
 import type { TObject } from '@sinclair/typebox';
-import type { AnyDeviceLogic, DeviceAttributeValues, DeviceLogicEventMap, DeviceLogicState, DeviceNotifications } from '../../../src/device/logic/deviceLogic.js';
+import type { AnyDeviceLogic, DeviceAttributeValues, DeviceLogicEventEmitter, DeviceLogicState, DeviceNotifications } from '../../../src/device/logic/deviceLogic.js';
 
 type Handler = (value: unknown) => Promise<void>;
 
@@ -11,7 +11,7 @@ export default class TestDeviceLogic implements AnyDeviceLogic {
 
     public readonly info = {};
 
-    public readonly events = new EventEmitter<DeviceLogicEventMap<DeviceNotifications>>();
+    public readonly events: DeviceLogicEventEmitter<DeviceNotifications> = new EventEmitter();
 
     public state: DeviceLogicState;
 
